@@ -1,12 +1,28 @@
 import { chunks } from '../chunks.js';
 
-// Sections in the order they're listed; admin commands always go last.
+// Pages in the order they're listed, with the emoji their dropdown entry
+// shows; admin commands always go last. Crew is an economy command with a
+// page of its own.
 const SECTIONS = [
-  ['economy', '🎣 Economy'],
-  ['fun', '🎉 Fun'],
-  ['utility', '🧰 Utility'],
-  ['admin', '🛡️ Admin'],
+  ['economy', 'Economy', '🎣'],
+  ['crew', 'Crew', '👷'],
+  ['fun', 'Fun', '🎉'],
+  ['utility', 'Utility', '🧰'],
+  ['admin', 'Admin', '🛡️'],
 ];
+const sectionOf = (c) => (c.admin ? 'admin' : c.name === 'crew' ? 'crew' : c.category);
+
+// The Economy page's headings and what goes under each, in order. An
+// economy command not named here goes under the last one, so none is left out.
+const ECONOMY_GROUPS = [
+  ['Money Making', ['fish', 'mine', 'hunt', 'daily', 'hangman', 'lottery']],
+  ['Betting', ['wheel', 'bet']],
+  ['Shop', ['shop', 'sell', 'value']],
+  ['Extra', ['money', 'safe', 'give', 'charm', 'top', 'gdp']],
+];
+
+// An embed's text holds 4096 characters; this leaves room for the heading.
+const PAGE_CHARS = 4000;
 
 // "`?sell <item> [amount|all]` / `?sell all` (also `?x`) · description"
 function line(prefix, c) {
@@ -15,28 +31,43 @@ function line(prefix, c) {
   return `${forms}${also} · ${c.description}`;
 }
 
+// The Economy page's commands under bold headings, each heading and its
+// commands kept together on one page.
+function grouped(prefix, list) {
+  const named = new Set(ECONOMY_GROUPS.flatMap(([, names]) => names));
+  return ECONOMY_GROUPS.map(([heading, names], i) => {
+    const members = names.map((n) => list.find((c) => c.name === n)).filter(Boolean);
+    if (i === ECONOMY_GROUPS.length - 1) members.push(...list.filter((c) => !named.has(c.name)));
+    return members.length ? `**${heading}**\n${members.map((c) => line(prefix, c)).join('\n')}` : null;
+  }).filter(Boolean);
+}
+
 // One page per section, or several (titled "(1/2)" and so on) when it's
-// longer than a reply, cut between commands.
+// longer than an embed holds, each starting with the section's heading.
 function pages(prefix, commands, { isAdmin, dm }) {
   return SECTIONS
     .filter(([id]) => id !== 'admin' || isAdmin)
-    .flatMap(([id, title]) => {
-      const lines = commands.filter((c) => (c.admin ? 'admin' : c.category) === id && (!dm || c.dm)).map((c) => line(prefix, c));
-      const parts = chunks(lines.join('\n'));
-      return parts.map((text, i) => ({ title: parts.length > 1 ? `${title} (${i + 1}/${parts.length})` : title, text }));
+    .flatMap(([id, name, emoji]) => {
+      const list = commands.filter((c) => sectionOf(c) === id && (!dm || c.dm));
+      if (!list.length) return [];
+      const parts = chunks(id === 'economy' ? grouped(prefix, list) : [list.map((c) => line(prefix, c)).join('\n')], PAGE_CHARS);
+      return parts.map((text, i) => {
+        const title = parts.length > 1 ? `${name} (${i + 1}/${parts.length})` : name;
+        return { title, emoji, text: `## ${title}\n${text}` };
+      });
     });
 }
 
 // A page as an embed, with a dropdown of every page and Previous, the page
-// counter and Next under it. Each custom_id carries the page shown and
-// whether the list has admin commands, so a click is answered from the
-// custom_id alone (after a restart too), whoever clicks.
-function view(list, page, isAdmin) {
-  const id = (action) => `help:${page}:${action}${isAdmin ? ':admin' : ''}`;
+// counter and Next under it. Each custom_id carries who asked, the page
+// shown and whether the list has admin commands, so a click is answered from
+// the custom_id alone (after a restart too).
+function view(list, page, owner, isAdmin) {
+  const id = (action) => `help:${owner}:${page}:${action}${isAdmin ? ':admin' : ''}`;
   return {
-    embeds: [{ title: 'Havoc commands', description: `**${list[page].title}**\n${list[page].text}` }],
+    embeds: [{ title: 'Havoc commands', description: list[page].text }],
     components: [
-      { type: 1, components: [{ type: 3, custom_id: id('pick'), options: list.map((p, i) => ({ label: p.title, value: String(i), default: i === page })) }] },
+      { type: 1, components: [{ type: 3, custom_id: id('pick'), options: list.map((p, i) => ({ label: p.title, value: String(i), emoji: { name: p.emoji }, default: i === page })) }] },
       { type: 1, components: [
         { type: 2, style: 1, label: '◀ Previous', custom_id: id('prev'), disabled: page === 0 },
         { type: 2, style: 2, label: `Page ${page + 1} of ${list.length}`, custom_id: id('count'), disabled: true },
@@ -54,18 +85,21 @@ export default {
   dm: true,
   // In a DM, only the commands that work there, as text: Haven ignores
   // clicks in DMs.
-  async run({ prefix, isAdmin, dm, commands, reply, replyParts }) {
+  async run({ prefix, isAdmin, dm, message, commands, reply, replyParts }) {
     const list = pages(prefix, commands, { isAdmin, dm });
-    if (dm) return reply(`**Havoc commands**\n\n${list.map((p) => `**${p.title}**\n${p.text}`).join('\n\n')}`);
-    return replyParts(view(list, 0, isAdmin));
+    if (dm) return reply(`**Havoc commands**\n\n${list.map((p) => p.text).join('\n\n')}`);
+    return replyParts(view(list, 0, message.user_id, isAdmin));
   },
-  // Previous, Next or a page from the dropdown: the message turns to it.
+  // Previous, Next or a page from the dropdown turns the message to it, for
+  // the person who asked for it. Haven shows the buttons to everyone and
+  // can't grey them out for one person, so anyone else's clicks are ignored.
   async interact({ prefix, commands, home, interaction }) {
-    const [, shown, action, admin] = interaction.custom_id.split(':');
+    const [, owner, shown, action, admin] = interaction.custom_id.split(':');
+    if (Number(owner) !== interaction.user?.id) return;
     const list = pages(prefix, commands, { isAdmin: admin === 'admin', dm: false });
     const to = action === 'pick' ? Number(interaction.values?.[0]) : Number(shown) + (action === 'next' ? 1 : -1);
     // A page number from before the list changed is kept in range.
     const page = Math.min(Math.max(Number.isInteger(to) ? to : 0, 0), list.length - 1);
-    await home.client.editParts(interaction.message_id, view(list, page, admin === 'admin'));
+    await home.client.editParts(interaction.message_id, view(list, page, owner, admin === 'admin'));
   },
 };
