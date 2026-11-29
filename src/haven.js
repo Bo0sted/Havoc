@@ -245,17 +245,23 @@ export class HavenClient extends EventEmitter {
   // (null if it doesn't within a few seconds), so it can be edited later.
   // False when it wasn't sent at all (a DM that couldn't be encrypted).
   sendForEdit(channelCode, content, opts) {
+    return this.postForEdit(channelCode, { content }, opts);
+  }
+
+  // sendForEdit for any fields post takes, such as embeds with no text.
+  postForEdit(channelCode, fields, opts) {
+    const content = fields.content ?? '';
     return new Promise((resolve) => {
       let timer;
       const done = (id) => { clearTimeout(timer); this.off('own-message', onOwn); resolve(id); };
       // Matched by what it replies to as well, so two identical messages
       // (two people playing at once) never get mixed up.
       const onOwn = ({ channelCode: code, message: m }) => {
-        if (code === channelCode && m.content === content && (!opts?.replyTo || m.reply_to === opts.replyTo)) done(m.id);
+        if (code === channelCode && (m.content ?? '') === content && (!opts?.replyTo || m.reply_to === opts.replyTo)) done(m.id);
       };
       this.on('own-message', onOwn);
       // The wait starts once it has actually gone out, not while it's queued.
-      this.send(channelCode, content, opts).then((sent) => {
+      this.post(channelCode, fields, opts).then((sent) => {
         if (!sent) return done(false);
         timer = setTimeout(() => done(null), 5000);
       });

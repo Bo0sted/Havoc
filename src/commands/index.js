@@ -40,5 +40,6 @@ import remind from './remind.js';
 import snooze from './snooze.js';
 import keys from './keys.js';
 import link from './link.js';
+import embeds from './embeds.js';
 
-export default [help, cat, dog, fox, duck, funfact, dadjoke, advice, pokemon, fish, mine, hunt, crew, daily, wheel, lottery, hangman, money, charm, value, sell, safe, give, shop, top, gdp, bet, blowup, id, remind, snooze, cooldown, botchannel, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, link];
+export default [help, cat, dog, fox, duck, funfact, dadjoke, advice, pokemon, fish, mine, hunt, crew, daily, wheel, lottery, hangman, money, charm, value, sell, safe, give, shop, top, gdp, bet, blowup, id, remind, snooze, cooldown, botchannel, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, embeds, link];

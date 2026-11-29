@@ -3,18 +3,21 @@
 //      not made for DMs (`dm: true`) are ignored silently
 //   2. once a server has bot channels, non-admins are ignored everywhere else
 //      (DMs aside)
-//   3. ?remote: an admin's commands use another server's data (replies stay here)
-//   4. economy commands refuse guests once, then ignore them for 12 hours,
+//   3. a command taken up ends the person's temporary embeds on that server
+//      (src/embeds.js), even one that is then refused
+//   4. ?remote: an admin's commands use another server's data (replies stay here)
+//   5. economy commands refuse guests once, then ignore them for 12 hours,
 //      and refuse anyone in ?wheel jail (except jailFree ones like ?stats)
-//   5. cooldowns (admins skip them), then the API's own limit (nobody skips it)
-//   6. payday, if it's due (crew.js), and an event's gift the first time
+//   6. cooldowns (admins skip them), then the API's own limit (nobody skips it)
+//   7. payday, if it's due (crew.js), and an event's gift the first time
 //      someone uses one while it's on (events.js), then the command runs;
 //      anything that goes wrong is logged to the console only
-//   7. an economy command that gained or lost money (through `track`) counts
+//   8. an economy command that gained or lost money (through `track`) counts
 //      toward milestones (not while remote)
 // Commands in the economy category get db.linked, which follows ?link;
 // everything else gets the plain db, so a link never reaches them.
 // A command waiting on an answer (awaitAnswer) sees the person's messages first.
+// A click on a live embed goes to its command's `interact`.
 import { formatWait } from './duration.js';
 import { chunks } from './chunks.js';
 import { countCommand } from './milestones.js';
@@ -26,7 +29,7 @@ const GUEST_BLOCK = 12 * 3_600_000;
 const GUEST_REPLY = 'Guest accounts are unable to use economy commands';
 const FAILED_REPLY = 'Something went wrong (and not the fun kind of explosion).';
 
-export function createRouter({ prefix, commands, servers, db, cooldowns, reminders }) {
+export function createRouter({ prefix, commands, servers, db, cooldowns, reminders, embeds }) {
   const byName = new Map();
   for (const cmd of commands) for (const n of [cmd.name, ...(cmd.aliases ?? [])]) byName.set(n, cmd);
 
@@ -54,10 +57,12 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
     if (cmd.admin && !isAdmin) return;
     const channel = home.client.channel(channelCode);
     if (!isAdmin && !dm && !inBotChannel(home, channel)) return;
+    embeds.endFor(home, userId).catch((err) => console.error(`[${home.name}] Ending embeds failed:`, err));
 
     const server = (isAdmin && cmd.name !== 'remote' && remotes.get(remoteKey(home, userId))) || home;
     const remote = server !== home;
-    const out = output(home, { channelCode, message, threadId }, remote && server.name, prefix);
+    const postParts = (fields, opts) => embeds.post(home, { channelCode, threadId, message, command: cmd.name }, fields, opts);
+    const out = output(home, { channelCode, message, threadId }, remote && server.name, prefix, postParts);
     const data = cmd.category === 'economy' ? db.linked : db;
 
     try {
@@ -78,7 +83,7 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
       if (gift) await gift(out);
       const track = tracker(data, server.key, userId);
       await cmd.run({
-        cmd, prefix, args, message, channel, threadId, dm: dm ?? null, isAdmin, remote, home, server, db: data, cooldowns, commands, servers, track, reminders,
+        cmd, prefix, args, message, channel, threadId, dm: dm ?? null, isAdmin, remote, home, server, db: data, cooldowns, commands, servers, track, reminders, embeds,
         // The person running it, or null while remote: their id on this
         // server means someone else (or no one) on the other one.
         user: remote ? null : { id: userId, name: message.username, avatar: message.avatar },
@@ -131,13 +136,19 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
     return true;
   }
 
-  // A click or pick on a command's buttons or dropdowns. Every custom_id
-  // starts with the command's name, and that command's `interact` answers.
-  async function interact(home, { channelCode, interaction }) {
-    const cmd = byName.get(interaction.custom_id.split(':')[0]);
+  // A click or pick on a live embed's buttons or dropdowns, answered by the
+  // `interact` of the command that posted it. Clicks the embed doesn't take
+  // (it ended, or isn't theirs) are ignored.
+  async function interact(home, { interaction }) {
+    const embed = embeds.click(home, interaction);
+    const cmd = embed && byName.get(embed.command);
     if (!cmd?.interact) return;
     try {
-      await cmd.interact({ prefix, commands, home, channelCode, interaction });
+      await cmd.interact({
+        prefix, commands, home, embed, interaction,
+        edit: (parts) => embeds.edit(home, embed, parts),
+        end: () => embeds.end(home, embed),
+      });
     } catch (err) {
       console.error(`[${home.name}] ${prefix}${cmd.name} button failed:`, err);
     }
@@ -149,7 +160,7 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
 // Replies go where the command was typed (channel, topic or thread) as
 // replies to it. While remote, every reply starts with a reminder, and an
 // image that doesn't follow one of those gets the reminder before it.
-function output(home, { channelCode, message, threadId }, remoteName, prefix) {
+function output(home, { channelCode, message, threadId }, remoteName, prefix, postParts) {
   const where = { replyTo: message.id, threadId };
   const note = remoteName ? `🛰️ *Remote: running on **${remoteName}***\n` : '';
   let noted = false;
@@ -172,11 +183,12 @@ function output(home, { channelCode, message, threadId }, remoteName, prefix) {
       };
     },
     // A reply of embeds and components ({ embeds, components }) with no text
-    // of its own, except the remote reminder. Not for DMs: Haven ignores
-    // clicks there.
-    replyParts: async (parts) => {
+    // of its own, except the remote reminder, kept live for clicks
+    // (src/embeds.js; `opts` is { status, responds }). Not for DMs: Haven
+    // ignores clicks there.
+    replyParts: async (parts, opts) => {
       noted = true;
-      home.client.post(channelCode, { content: note.trim(), ...parts }, where);
+      await postParts({ content: note.trim(), ...parts }, opts);
     },
     replyImage: async (buffer, filename, mime) => {
       if (note && !noted) home.client.send(channelCode, note.trim(), where);

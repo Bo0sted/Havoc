@@ -156,6 +156,14 @@ const SCHEMA = `
     server TEXT NOT NULL, user_id INTEGER NOT NULL, trophy TEXT NOT NULL, qty INTEGER NOT NULL,
     PRIMARY KEY (server, user_id, trophy)
   );
+  CREATE TABLE IF NOT EXISTS embeds (
+    server TEXT NOT NULL, message_id INTEGER NOT NULL,
+    channel_id INTEGER, thread_id INTEGER, user_id INTEGER NOT NULL, command TEXT NOT NULL,
+    status TEXT NOT NULL, responds TEXT NOT NULL, components TEXT NOT NULL,
+    created INTEGER NOT NULL, active INTEGER NOT NULL,
+    PRIMARY KEY (server, message_id)
+  );
+  CREATE INDEX IF NOT EXISTS embeds_owner ON embeds (server, user_id);
 `;
 
 // Columns added to a table after it first shipped: [table, column, definition].
@@ -309,6 +317,16 @@ export function openDb(path) {
     upload: q('SELECT url FROM uploads WHERE server = ? AND key = ?'),
     setUpload: q('INSERT INTO uploads (server, key, url) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET url = excluded.url'),
     keepUploads: q('DELETE FROM uploads WHERE key NOT IN (SELECT value FROM json_each(?))'),
+    addEmbed: q(`INSERT INTO embeds (server, message_id, channel_id, thread_id, user_id, command, status, responds, components, created, active)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    embed: q('SELECT * FROM embeds WHERE server = ? AND message_id = ?'),
+    serverEmbeds: q('SELECT * FROM embeds WHERE server = ? ORDER BY active DESC'),
+    userEmbeds: q('SELECT * FROM embeds WHERE server = ? AND user_id = ? AND status = ?'),
+    idleEmbeds: q("SELECT * FROM embeds WHERE server = ? AND status != 'permanent' AND active < ?"),
+    touchEmbed: q('UPDATE embeds SET active = ? WHERE server = ? AND message_id = ?'),
+    setEmbedParts: q('UPDATE embeds SET components = ? WHERE server = ? AND message_id = ?'),
+    deleteEmbed: q('DELETE FROM embeds WHERE server = ? AND message_id = ?'),
+    restartEmbeds: q("UPDATE embeds SET active = 0 WHERE status != 'permanent'"),
     keyPin: q('SELECT key FROM key_pins WHERE server = ? AND user_id = ? AND kind = ?'),
     keyPins: q('SELECT user_id, kind, key FROM key_pins WHERE server = ? ORDER BY rowid'),
     setKeyPin: q('INSERT INTO key_pins (server, user_id, kind, key) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET key = excluded.key'),
@@ -696,6 +714,19 @@ export function openDb(path) {
     }),
     // Forgets every server's saved link for any key not in `keys`.
     keepUploads: (keys) => s.keepUploads.run(JSON.stringify(keys)).changes,
+    // Havoc's live embeds (src/embeds.js), by message id; `components` is
+    // stored as JSON and `active` is when it last answered a click.
+    addEmbed: (server, e) => s.addEmbed.run(server, e.messageId, e.channelId, e.threadId, e.userId, e.command,
+      e.status, e.responds, JSON.stringify(e.components), e.at, e.at),
+    embed: (server, messageId) => s.embed.get(server, messageId) ?? null,
+    serverEmbeds: (server) => s.serverEmbeds.all(server),
+    userEmbeds: (server, userId, status) => s.userEmbeds.all(server, userId, status),
+    idleEmbeds: (server, before) => s.idleEmbeds.all(server, before),
+    touchEmbed: (server, messageId, at) => s.touchEmbed.run(at, server, messageId),
+    setEmbedParts: (server, messageId, components) => s.setEmbedParts.run(JSON.stringify(components), server, messageId),
+    deleteEmbed: (server, messageId) => s.deleteEmbed.run(server, messageId),
+    // At start-up: every embed but the permanent ones counts as idle since forever.
+    restartEmbeds: () => s.restartEmbeds.run(),
     keyStore: (server) => ({
       load: () => {
         const row = s.encryptionKeys.get(server);

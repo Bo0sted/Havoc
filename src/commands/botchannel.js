@@ -1,5 +1,5 @@
 // "#bot test" is typed (and linked by Haven) as #bot_test.
-const tag = (channel) => `#${channel.name.replace(/\s+/g, '_')}`;
+export const tag = (channel) => `#${channel.name.replace(/\s+/g, '_')}`;
 
 export default {
   name: 'botchannel',

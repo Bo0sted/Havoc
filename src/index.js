@@ -9,6 +9,7 @@ import { createRouter } from './router.js';
 import commands from './commands/index.js';
 import { warmUp } from './wheel-gif.js';
 import { createReminders, SNOOZE_WINDOW } from './reminders.js';
+import { createEmbeds } from './embeds.js';
 
 const PREFIX = process.env.PREFIX || 'h!';
 const DB_PATH = process.env.DB_PATH || new URL('../havoc.db', import.meta.url).pathname;
@@ -35,7 +36,10 @@ const db = openDb(DB_PATH);
 db.seedEarnings(valueOf);
 const cooldowns = createCooldowns(db);
 const reminders = createReminders({ db, servers, prefix: PREFIX });
-const router = createRouter({ prefix: PREFIX, commands, servers, db, cooldowns, reminders });
+const embeds = createEmbeds({ db, servers });
+const router = createRouter({ prefix: PREFIX, commands, servers, db, cooldowns, reminders, embeds });
+// Idle embeds are greyed out within half a minute of ending.
+setInterval(() => embeds.sweep().catch((err) => console.error('[embeds] Sweep failed:', err)), 30_000).unref();
 
 // Draws any wheel GIFs that aren't drawn yet, in the background (once; they're kept).
 warmUp(db).catch((err) => console.error('[wheel] Warm-up failed:', err));
@@ -58,8 +62,12 @@ for (const server of servers) {
   server.client.on('message', (event) => router.handle(server, event));
   server.client.on('interaction', (event) => router.interact(server, event));
   // Reminders that came due while this server was out of reach go off once
-  // its channels are known again.
-  server.client.on('channels', () => reminders.run());
+  // its channels are known again, and embeds that ended meanwhile (or with
+  // a restart) are greyed out.
+  server.client.on('channels', () => {
+    reminders.run();
+    embeds.sweep().catch((err) => console.error('[embeds] Sweep failed:', err));
+  });
   server.client.on('reactions', (event) => reminders.reacted(server, event).catch((err) => console.error(`[${server.name}] Snoozing by reaction failed:`, err)));
   // Each server keeps trying on its own until it's up (src/haven.js).
   server.client.connect();

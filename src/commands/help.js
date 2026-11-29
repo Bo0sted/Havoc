@@ -59,11 +59,10 @@ function pages(prefix, commands, { isAdmin, dm }) {
 }
 
 // A page as an embed, with a dropdown of every page and Previous, the page
-// counter and Next under it. Each custom_id carries who asked, the page
-// shown and whether the list has admin commands, so a click is answered from
-// the custom_id alone (after a restart too).
-function view(list, page, owner, isAdmin) {
-  const id = (action) => `help:${owner}:${page}:${action}${isAdmin ? ':admin' : ''}`;
+// counter and Next under it. Each custom_id carries the page shown and
+// whether the list has admin commands.
+function view(list, page, isAdmin) {
+  const id = (action) => `help:${page}:${action}${isAdmin ? ':admin' : ''}`;
   return {
     embeds: [{ title: 'Havoc commands', description: list[page].text }],
     components: [
@@ -83,23 +82,20 @@ export default {
   description: 'this list',
   cooldown: 5_000,
   dm: true,
-  // In a DM, only the commands that work there, as text: Haven ignores
-  // clicks in DMs.
-  async run({ prefix, isAdmin, dm, message, commands, reply, replyParts }) {
+  // A temporary embed that only answers whoever asked (src/embeds.js). In a
+  // DM, only the commands that work there, as text: Haven ignores clicks in DMs.
+  async run({ prefix, isAdmin, dm, commands, reply, replyParts }) {
     const list = pages(prefix, commands, { isAdmin, dm });
     if (dm) return reply(`**Havoc commands**\n\n${list.map((p) => p.text).join('\n\n')}`);
-    return replyParts(view(list, 0, message.user_id, isAdmin));
+    return replyParts(view(list, 0, isAdmin));
   },
-  // Previous, Next or a page from the dropdown turns the message to it, for
-  // the person who asked for it. Haven shows the buttons to everyone and
-  // can't grey them out for one person, so anyone else's clicks are ignored.
-  async interact({ prefix, commands, home, interaction }) {
-    const [, owner, shown, action, admin] = interaction.custom_id.split(':');
-    if (Number(owner) !== interaction.user?.id) return;
+  // Previous, Next or a page from the dropdown turns the message to it.
+  async interact({ prefix, commands, interaction, edit }) {
+    const [, shown, action, admin] = interaction.custom_id.split(':');
     const list = pages(prefix, commands, { isAdmin: admin === 'admin', dm: false });
     const to = action === 'pick' ? Number(interaction.values?.[0]) : Number(shown) + (action === 'next' ? 1 : -1);
     // A page number from before the list changed is kept in range.
     const page = Math.min(Math.max(Number.isInteger(to) ? to : 0, 0), list.length - 1);
-    await home.client.editParts(interaction.message_id, view(list, page, owner, admin === 'admin'));
+    await edit(view(list, page, admin === 'admin'));
   },
 };
