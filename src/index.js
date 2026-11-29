@@ -56,6 +56,7 @@ for (const server of servers) {
   server.client.on('warn', log(console.warn));
   server.client.on('error', (err) => console.error(`[${server.name}] ${err.message}`));
   server.client.on('message', (event) => router.handle(server, event));
+  server.client.on('interaction', (event) => router.interact(server, event));
   // Reminders that came due while this server was out of reach go off once
   // its channels are known again.
   server.client.on('channels', () => reminders.run());

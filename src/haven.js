@@ -148,6 +148,8 @@ export class HavenClient extends EventEmitter {
 
     this.socket.on('message-edited', (e) => this.emit('edited', e?.messageId));
     this.socket.on('status-updated', (s) => this.emit('status', s));
+    // A click on one of Havoc's buttons or a pick from its dropdowns.
+    this.socket.on('bot-interaction', (e) => { if (e?.interaction?.custom_id) this.emit('interaction', e); });
 
     // Replies inside a forum topic, or in a thread on an ordinary message.
     this.socket.on('new-thread-message', ({ channelCode, parentId, message }) => {
@@ -278,6 +280,18 @@ export class HavenClient extends EventEmitter {
       const timer = setTimeout(() => done(false), 3000);
       this.on('edited', onEdited);
       this.socket.emit('edit-message', { channelCode, messageId, content });
+    });
+  }
+
+  // Replaces the embeds and components ({ embeds, components }) on one of
+  // Havoc's messages, leaving its text. Resolves true once Haven confirms it.
+  editParts(messageId, parts) {
+    if (!this.socket?.connected) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      this.socket.timeout(5000).emit('edit-bot-parts', { messageId, ...parts }, (err, res) => {
+        if (!err && res?.error) this.emit('warn', `couldn't change message ${messageId}: ${res.error}`);
+        resolve(!err && !!res?.success);
+      });
     });
   }
 

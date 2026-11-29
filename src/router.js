@@ -131,7 +131,19 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
     return true;
   }
 
-  return { handle };
+  // A click or pick on a command's buttons or dropdowns. Every custom_id
+  // starts with the command's name, and that command's `interact` answers.
+  async function interact(home, { channelCode, interaction }) {
+    const cmd = byName.get(interaction.custom_id.split(':')[0]);
+    if (!cmd?.interact) return;
+    try {
+      await cmd.interact({ prefix, commands, home, channelCode, interaction });
+    } catch (err) {
+      console.error(`[${home.name}] ${prefix}${cmd.name} button failed:`, err);
+    }
+  }
+
+  return { handle, interact };
 }
 
 // Replies go where the command was typed (channel, topic or thread) as
@@ -158,6 +170,13 @@ function output(home, { channelCode, message, threadId }, remoteName, prefix) {
         if (id && (await home.client.edit(channelCode, id, note + next))) return;
         if (!quiet) home.client.send(channelCode, note + next, where);
       };
+    },
+    // A reply of embeds and components ({ embeds, components }) with no text
+    // of its own, except the remote reminder. Not for DMs: Haven ignores
+    // clicks there.
+    replyParts: async (parts) => {
+      noted = true;
+      home.client.post(channelCode, { content: note.trim(), ...parts }, where);
     },
     replyImage: async (buffer, filename, mime) => {
       if (note && !noted) home.client.send(channelCode, note.trim(), where);
