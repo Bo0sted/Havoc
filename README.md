@@ -1,6 +1,6 @@
 # Havoc
 
-A fun and economy bot for Haven servers. It logs in as a normal account on
+A fun and economy bot for Haven servers. It signs in as a bot account on
 any number of servers at once and answers messages that start with a prefix
 (`?` in the examples).
 
@@ -36,7 +36,8 @@ How it behaves:
 
 ## Setup
 
-1. On each Haven server, make an account for the bot (two-factor auth off).
+1. On each Haven server, make a bot account (Settings > Admin > Bots & data >
+   Bots, which needs the admin or the Bot Manager permission) and copy its token.
 2. Copy `.env.example` to `.env` and fill in `SERVERS` (see the comments in it).
 3. Install and start (Node 22.13+):
 

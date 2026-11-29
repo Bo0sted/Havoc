@@ -1,11 +1,10 @@
-// A minimal Haven client that signs in as an ordinary account, the same way
-// the web app does: password login for a JWT, then a Socket.IO connection
-// that joins every channel the account can read.
+// A minimal Haven client that signs in as a bot account: its token opens the
+// same Socket.IO connection the web app uses, which joins every channel the
+// account can read.
 import { EventEmitter } from 'node:events';
 import { io } from 'socket.io-client';
 import { Encryption } from './encryption.js';
 
-const EULA_VERSION = '2.0';
 // Haven drops an ordinary account's messages past 10 per 10 seconds, so
 // posts wait their turn instead: at most SEND_MAX per SEND_WINDOW, with a
 // little slack for messages that reach the server late.
@@ -18,14 +17,13 @@ const refusal = (reason) => Object.assign(new Error(reason), { reason });
 export class HavenClient extends EventEmitter {
   // `keyStore` is this server's encryption storage (db.keyStore), `uploads`
   // its saved upload links (db.uploadStore).
-  constructor({ url, username, password }, keyStore, uploads) {
+  constructor({ url, token }, keyStore, uploads) {
     super();
     this.url = url.replace(/\/+$/, '');
-    this.username = username;
-    this.password = password;
-    this.token = null;
+    this.token = token;
     this.user = null;
     this.socket = null;
+    this.retryTimer = null;
     // Display name (lowercased) and id → { id, name, avatar, isGuest }, filled
     // from messages and member lists. isGuest is only known once the person
     // has been seen in a member list (messages don't carry it).
@@ -51,26 +49,15 @@ export class HavenClient extends EventEmitter {
     this.outboxTimer = null;
   }
 
-  async login() {
-    const res = await fetch(`${this.url}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: this.username,
-        password: this.password,
-        eulaVersion: EULA_VERSION,
-        ageVerified: true,
-      }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(`Login failed (${res.status}): ${body.error || 'no details'}`);
-    if (body.requiresTOTP) throw new Error('This account has two-factor auth on. Turn it off for the bot account.');
-    this.token = body.token;
-    this.user = body.user;
+  // Socket.IO stops for good when Haven refuses the token or signs the bot
+  // out (a new token was made or the bot was disabled), so this tries again
+  // in a minute: enabling the bot again brings the same token back.
+  retryLater() {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => this.socket.connect(), 60_000);
   }
 
-  async connect() {
-    await this.login();
+  connect() {
     this.socket = io(this.url, {
       auth: { token: this.token },
       // Default transports (long-polling, then a websocket upgrade if the
@@ -79,7 +66,10 @@ export class HavenClient extends EventEmitter {
       reconnectionDelayMax: 30_000,
     });
 
-    this.socket.on('connect', () => {
+    // Haven says who the token signs in as on every connect, before anything
+    // else arrives.
+    this.socket.on('session-info', (me) => {
+      this.user = me;
       // Listing channels also joins their live rooms, so new messages
       // from all of them arrive on this socket.
       this.socket.emit('get-channels');
@@ -88,23 +78,17 @@ export class HavenClient extends EventEmitter {
     });
     this.encryption.listen(this.socket);
 
-    this.socket.on('connect_error', async (err) => {
-      // The token expired or the password changed: sign in again and let
-      // Socket.IO's own reconnect pick up the new token.
-      if (/token|session expired|authentication required/i.test(err.message)) {
-        try {
-          await this.login();
-          this.socket.auth.token = this.token;
-        } catch (e) {
-          this.emit('error', e);
-        }
-      }
-      this.emit('warn', `connect error: ${err.message}`);
+    this.socket.on('connect_error', (err) => {
+      // Not active means Haven refused the token, rather than being out of reach.
+      if (this.socket.active) return this.emit('warn', `connect error: ${err.message}`);
+      this.emit('error', new Error(`Haven refused the bot token (${err.message}). Check the token in .env and that the bot is enabled. Trying again in a minute.`));
+      this.retryLater();
     });
 
     this.socket.on('disconnect', (reason) => {
       this.channelsLoaded = false;
       this.emit('warn', `disconnected: ${reason}`);
+      if (reason === 'io server disconnect') this.retryLater();
     });
     this.socket.on('error-msg', (msg) => this.emit('warn', `server: ${msg}`));
 
@@ -475,12 +459,7 @@ export class HavenClient extends EventEmitter {
         throw Object.assign(refusal("couldn't reach the server"), { cause: err });
       }
     };
-    let res = await upload();
-    // The sign-in expired: sign in again and try once more.
-    if (res.status === 401) {
-      await this.login();
-      res = await upload();
-    }
+    const res = await upload();
     const body = await res.json().catch(() => ({}));
     if (!res.ok || !body.url) throw Object.assign(refusal(body.error || 'the server refused it'), { cause: `HTTP ${res.status}` });
     this.socket.emit('set-avatar', { url: body.url });

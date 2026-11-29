@@ -60,21 +60,8 @@ for (const server of servers) {
   // its channels are known again.
   server.client.on('channels', () => reminders.run());
   server.client.on('reactions', (event) => reminders.reacted(server, event).catch((err) => console.error(`[${server.name}] Snoozing by reaction failed:`, err)));
-  connect(server);
-}
-
-// Each server keeps trying on its own until it's up and the login works.
-async function connect(server) {
-  for (;;) {
-    try {
-      return await server.client.connect();
-    } catch (err) {
-      // fetch's own message is just "fetch failed"; the cause says why.
-      const why = err.cause ? ` (${err.cause.code ?? ''} ${err.cause.message ?? ''})`.replace('( ', '(') : '';
-      console.warn(`[${server.name}] ${err.message}${why}. Retrying in 10s...`);
-      await new Promise((r) => setTimeout(r, 10_000));
-    }
-  }
+  // Each server keeps trying on its own until it's up (src/haven.js).
+  server.client.connect();
 }
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

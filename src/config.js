@@ -1,5 +1,5 @@
 // Reads the servers Havoc connects to from SERVERS in .env: a JSON list of
-//   { "name": "...", "url": "...", "username": "...", "password": "...", "admins": [1, 7] }
+//   { "name": "...", "url": "...", "token": "...", "admins": [1, 7] }
 // Each server needs a unique name (it's how ?remote picks a server and how
 // its data is kept apart). A bad entry is skipped with the reason logged;
 // the rest still connect.
@@ -19,8 +19,7 @@ function problem(entry) {
   } catch {
     return 'its url is missing or invalid';
   }
-  if (typeof entry.username !== 'string' || !entry.username) return 'it has no username';
-  if (typeof entry.password !== 'string' || !entry.password) return 'it has no password';
+  if (typeof entry.token !== 'string' || !entry.token.trim()) return 'it has no bot token';
   const admins = entry.admins ?? [];
   if (!Array.isArray(admins) || !admins.every((id) => Number.isInteger(id) && id > 0)) {
     return 'admins must be a list of user ids (whole numbers)';
@@ -58,8 +57,7 @@ export function loadServers(raw = process.env.SERVERS) {
       name: s.name.trim(),
       key: s.name.trim().toLowerCase(),
       url: s.url.trim(),
-      username: s.username,
-      password: s.password,
+      token: s.token.trim(),
       admins: new Set(s.admins ?? []),
     }));
 }
