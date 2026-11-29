@@ -5,6 +5,7 @@ import dog from './dog.js';
 import fox from './fox.js';
 import duck from './duck.js';
 import funfact from './funfact.js';
+import reddit from './reddit.js';
 import dadjoke from './dadjoke.js';
 import advice from './advice.js';
 import pokemon from './pokemon.js';
@@ -43,4 +44,4 @@ import keys from './keys.js';
 import link from './link.js';
 import embeds from './embeds.js';
 
-export default [help, cat, dog, fox, duck, funfact, dadjoke, advice, pokemon, fish, mine, hunt, crew, daily, wheel, lottery, hangman, money, charm, value, sell, safe, give, shop, top, gdp, bet, mp, blowup, id, remind, snooze, cooldown, botchannel, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, embeds, link];
+export default [help, cat, dog, fox, duck, funfact, reddit, dadjoke, advice, pokemon, fish, mine, hunt, crew, daily, wheel, lottery, hangman, money, charm, value, sell, safe, give, shop, top, gdp, bet, mp, blowup, id, remind, snooze, cooldown, botchannel, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, embeds, link];
