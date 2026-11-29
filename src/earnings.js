@@ -16,6 +16,7 @@ export const STREAMS = {
   lottery: { label: 'Lottery', emoji: '🎟️' },
   hangman: { label: 'Hangman', emoji: '🔤', lost: 'lost in penalties' },
   betting: { label: 'Betting', emoji: '🎲' },
+  duels: { label: 'Duels', emoji: '⚔️' },
   promos: { label: 'Promos', emoji: '🎁' },
   gifts: { label: 'Gifts', emoji: '🤝', earned: 'received', lost: 'given' },
   milestones: { label: 'Milestones', emoji: '🏅' },

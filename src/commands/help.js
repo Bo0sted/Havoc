@@ -1,16 +1,18 @@
 import { chunks } from '../chunks.js';
 
 // Pages in the order they're listed, with the emoji their dropdown entry
-// shows; admin commands always go last. Crew is an economy command with a
-// page of its own.
+// shows; admin commands always go last. Crew and ?mp are economy commands
+// with pages of their own.
 const SECTIONS = [
   ['economy', 'Economy', '🎣'],
   ['crew', 'Crew', '👷'],
+  ['multiplayer', 'Multiplayer', '⚔️'],
   ['fun', 'Fun', '🎉'],
   ['utility', 'Utility', '🧰'],
   ['admin', 'Admin', '🛡️'],
 ];
-const sectionOf = (c) => (c.admin ? 'admin' : c.name === 'crew' ? 'crew' : c.category);
+const OWN_PAGE = { crew: 'crew', mp: 'multiplayer' };
+const sectionOf = (c) => (c.admin ? 'admin' : OWN_PAGE[c.name] ?? c.category);
 
 // The Economy page's headings and what goes under each, in order. An
 // economy command not named here goes under the last one, so none is left out.

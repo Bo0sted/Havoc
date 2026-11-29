@@ -23,6 +23,7 @@ import lottery from './lottery.js';
 import hangman from './hangman.js';
 import top from './top.js';
 import bet from './bet.js';
+import mp from './mp.js';
 import blowup from './blowup.js';
 import id from './id.js';
 import cooldown from './cooldown.js';
@@ -42,4 +43,4 @@ import keys from './keys.js';
 import link from './link.js';
 import embeds from './embeds.js';
 
-export default [help, cat, dog, fox, duck, funfact, dadjoke, advice, pokemon, fish, mine, hunt, crew, daily, wheel, lottery, hangman, money, charm, value, sell, safe, give, shop, top, gdp, bet, blowup, id, remind, snooze, cooldown, botchannel, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, embeds, link];
+export default [help, cat, dog, fox, duck, funfact, dadjoke, advice, pokemon, fish, mine, hunt, crew, daily, wheel, lottery, hangman, money, charm, value, sell, safe, give, shop, top, gdp, bet, mp, blowup, id, remind, snooze, cooldown, botchannel, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, embeds, link];

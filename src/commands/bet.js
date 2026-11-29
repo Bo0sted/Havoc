@@ -9,7 +9,7 @@ import { WHEELS } from '../wheel.js';
 import { spinGif, BUSY } from '../wheel-gif.js';
 import { show, GENERATING } from './wheel.js';
 
-const MIN = 10_000; // $100; there's no maximum
+export const MIN = 10_000; // $100; there's no maximum
 const TIME = 10_000;
 const TIMEOUT_PENALTY = 0.05;
 const TIMEOUT_COOLDOWN = 30_000;
@@ -75,7 +75,7 @@ const RECORD = LOOKUP('bet record');
 const LUCK_AFTER = 10; // answered bets before luck means anything
 
 // "$250", "250", "250.50", or all/max (their whole balance).
-function parseAmount(text, balance) {
+export function parseAmount(text, balance) {
   if (/^(all|max)$/i.test(text)) return balance;
   const m = /^\$?(\d+)(?:\.(\d{1,2}))?$/.exec(text);
   return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null;

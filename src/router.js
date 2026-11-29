@@ -3,8 +3,9 @@
 //      not made for DMs (`dm: true`) are ignored silently
 //   2. once a server has bot channels, non-admins are ignored everywhere else
 //      (DMs aside)
-//   3. a command taken up ends the person's temporary embeds on that server
-//      (src/embeds.js), even one that is then refused
+//   3. someone a manual-temporary embed is waiting on (a duel) is told to
+//      finish it first; otherwise the command is taken up, which ends their
+//      temporary embeds on that server (src/embeds.js), even if it's refused
 //   4. ?remote: an admin's commands use another server's data (replies stay here)
 //   5. economy commands refuse guests once, then ignore them for 12 hours,
 //      and refuse anyone in ?wheel jail (except jailFree ones like ?stats)
@@ -57,12 +58,14 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
     if (cmd.admin && !isAdmin) return;
     const channel = home.client.channel(channelCode);
     if (!isAdmin && !dm && !inBotChannel(home, channel)) return;
-    embeds.endFor(home, userId).catch((err) => console.error(`[${home.name}] Ending embeds failed:`, err));
 
     const server = (isAdmin && cmd.name !== 'remote' && remotes.get(remoteKey(home, userId))) || home;
     const remote = server !== home;
     const postParts = (fields, opts) => embeds.post(home, { channelCode, threadId, message, command: cmd.name }, fields, opts);
     const out = output(home, { channelCode, message, threadId }, remote && server.name, prefix, postParts);
+    const busy = embeds.busy(home, userId);
+    if (busy) return out.reply(`You're in the middle of \`${prefix}${busy.command}\`. Other commands wait until it's over.`).catch(() => {});
+    embeds.endFor(home, userId).catch((err) => console.error(`[${home.name}] Ending embeds failed:`, err));
     const data = cmd.category === 'economy' ? db.linked : db;
 
     try {
@@ -147,7 +150,7 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
       await cmd.interact({
         prefix, commands, home, embed, interaction,
         edit: (parts) => embeds.edit(home, embed, parts),
-        end: () => embeds.end(home, embed),
+        end: (parts) => embeds.end(home, embed, parts),
       });
     } catch (err) {
       console.error(`[${home.name}] ${prefix}${cmd.name} button failed:`, err);
@@ -184,11 +187,11 @@ function output(home, { channelCode, message, threadId }, remoteName, prefix, po
     },
     // A reply of embeds and components ({ embeds, components }) with no text
     // of its own, except the remote reminder, kept live for clicks
-    // (src/embeds.js; `opts` is { status, responds }). Not for DMs: Haven
-    // ignores clicks there.
+    // (src/embeds.js; `opts` is { status, responds, players }). Resolves with
+    // its message id, or null. Not for DMs: Haven ignores clicks there.
     replyParts: async (parts, opts) => {
       noted = true;
-      await postParts({ content: note.trim(), ...parts }, opts);
+      return postParts({ content: note.trim(), ...parts }, opts);
     },
     replyImage: async (buffer, filename, mime) => {
       if (note && !noted) home.client.send(channelCode, note.trim(), where);

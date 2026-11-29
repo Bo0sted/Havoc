@@ -170,6 +170,7 @@ const SCHEMA = `
 const COLUMNS = [
   ['energy', 'surge_until', 'INTEGER NOT NULL DEFAULT 0'],
   ['crew', 'energy', 'INTEGER NOT NULL DEFAULT 0'],
+  ['embeds', 'players', "TEXT NOT NULL DEFAULT '[]'"],
 ];
 
 // Everything that acts on one person's economy profile, as (server, userId,
@@ -317,8 +318,10 @@ export function openDb(path) {
     upload: q('SELECT url FROM uploads WHERE server = ? AND key = ?'),
     setUpload: q('INSERT INTO uploads (server, key, url) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET url = excluded.url'),
     keepUploads: q('DELETE FROM uploads WHERE key NOT IN (SELECT value FROM json_each(?))'),
-    addEmbed: q(`INSERT INTO embeds (server, message_id, channel_id, thread_id, user_id, command, status, responds, components, created, active)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    addEmbed: q(`INSERT INTO embeds (server, message_id, channel_id, thread_id, user_id, command, status, responds, components, created, active, players)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    busyEmbed: q(`SELECT * FROM embeds WHERE server = ? AND status = 'manual-temporary' AND active >= ?
+      AND (user_id = ? OR EXISTS (SELECT 1 FROM json_each(players) WHERE value = ?)) LIMIT 1`),
     embed: q('SELECT * FROM embeds WHERE server = ? AND message_id = ?'),
     serverEmbeds: q('SELECT * FROM embeds WHERE server = ? ORDER BY active DESC'),
     userEmbeds: q('SELECT * FROM embeds WHERE server = ? AND user_id = ? AND status = ?'),
@@ -391,6 +394,16 @@ export function openDb(path) {
     s.lose.run(...giver, 'gifts', value);
     s.earn.run(...taker, 'gifts', value);
     return true;
+  });
+
+  // Several held bets settled at once (a duel's two players): each held
+  // wager is let go and its payout paid, as [[server, userId], cents] pairs,
+  // so in db.linked a player can be a profile on another server.
+  const settleHeld = (payouts) => atomic(() => {
+    for (const [[server, userId], cents] of payouts) {
+      s.dropBet.run(server, userId);
+      if (cents > 0) s.addCents.run(server, userId, cents);
+    }
   });
 
   // Bets still held when Havoc last stopped never finished: hand them back.
@@ -714,11 +727,14 @@ export function openDb(path) {
     }),
     // Forgets every server's saved link for any key not in `keys`.
     keepUploads: (keys) => s.keepUploads.run(JSON.stringify(keys)).changes,
-    // Havoc's live embeds (src/embeds.js), by message id; `components` is
-    // stored as JSON and `active` is when it last answered a click.
+    // Havoc's live embeds (src/embeds.js), by message id; `components` and
+    // `players` (who else it belongs to) are stored as JSON, and `active` is
+    // when it last answered a click.
     addEmbed: (server, e) => s.addEmbed.run(server, e.messageId, e.channelId, e.threadId, e.userId, e.command,
-      e.status, e.responds, JSON.stringify(e.components), e.at, e.at),
+      e.status, e.responds, JSON.stringify(e.components), e.at, e.at, JSON.stringify(e.players)),
     embed: (server, messageId) => s.embed.get(server, messageId) ?? null,
+    // A manual-temporary embed active since `since` that this person is in, or null.
+    busyEmbed: (server, userId, since) => s.busyEmbed.get(server, since, userId, userId) ?? null,
     serverEmbeds: (server) => s.serverEmbeds.all(server),
     userEmbeds: (server, userId, status) => s.userEmbeds.all(server, userId, status),
     idleEmbeds: (server, before) => s.idleEmbeds.all(server, before),
@@ -802,6 +818,8 @@ export function openDb(path) {
     unlink: (server, userId) => s.unlink.run(server, userId).changes > 0,
     // Always your own here; db.linked follows ?link.
     profileOf: (server, userId) => [server, userId],
+    // [[userId, payout], ...]: see settleHeld.
+    settleBets: (server, payouts) => settleHeld(payouts.map(([userId, cents]) => [[server, userId], cents])),
 
     close: () => db.close(),
   };
@@ -814,6 +832,7 @@ export function openDb(path) {
     ...api,
     profileOf,
     give: (server, from, to, gift, value) => transfer(profileOf(server, from), profileOf(server, to), gift, value),
+    settleBets: (server, payouts) => settleHeld(payouts.map(([userId, cents]) => [profileOf(server, userId), cents])),
     totalCents: (server) => sums.totalCents.get(server).cents,
     totalItems: (server) => sums.totalItems.all(server),
     wallets: (server) => sums.wallets.all(server),
