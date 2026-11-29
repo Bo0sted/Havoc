@@ -9,6 +9,10 @@ import { trophyCase } from '../trophies.js';
 import { STREAMS, TRACKING_START } from '../earnings.js';
 import { nextAfter } from '../milestones.js';
 import { JOBS, outfitOf, owed } from '../crew.js';
+import { byline } from '../byline.js';
+
+// The most text an embed holds (Haven's limit for its description).
+const EMBED_TEXT = 4096;
 
 export default {
   name: 'money',
@@ -19,7 +23,7 @@ export default {
   cooldown: 5_000,
   economy: true,
   jailFree: true, // looking at your stats still works in ?wheel jail
-  async run({ prefix, args, user, server, servers, db, findMember, reply, notHere }) {
+  async run({ prefix, args, user, home, server, servers, channel, db, findMember, reply, replyParts, notHere }) {
     const extra = args[0]?.toLowerCase() === 'extra';
     if (extra) args = args.slice(1);
     let who = user;
@@ -30,8 +34,15 @@ export default {
     }
     if (!who) return notHere();
     const link = db.linkOf(server.key, who.id);
-    const header = (who === user ? '' : `🏦 **${who.name}**\n`) + (link ? `🔗 Syncing profile data ${await linkLine(servers, link)}\n` : '');
-    if (extra) return reply(header + earnings(db, server, who));
+    const header = link ? `🔗 Syncing profile data ${await linkLine(servers, link)}\n` : '';
+    // An embed under their picture and name (src/byline.js), or as text when
+    // it's too long for one, starting with whose it is when it isn't yours.
+    const show = async (text) => {
+      if (text.length > EMBED_TEXT) return reply((who === user ? '' : `🏦 **${who.name}**\n`) + text);
+      const top = await byline(server.client, who, server === home ? channel?.code : undefined);
+      return replyParts({ embeds: [{ ...top, description: text }] });
+    };
+    if (extra) return show(header + earnings(db, server, who));
 
     const worth = worthOf(db, server.key, who.id);
     const crew = db.crew(server.key, who.id);
@@ -71,7 +82,7 @@ export default {
     assets.push(`🍀 Pocket (${pocket.length}): ${pocketContents(pocket)}`);
     const trophies = trophyCase(db.trophies(server.key, who.id));
 
-    return reply(`${header}${overview.join('\n')}${company(db, server.key, who.id, crew)}\n\n**Tools**\n${tools.length ? tools.join(' · ') : 'None'}\n\n${assets.join('\n')}\n\n**Trophies**\n${trophies || 'None'}\n\n${tips(prefix)}`);
+    return show(`${header}${overview.join('\n')}${company(db, server.key, who.id, crew)}\n\n**Tools**\n${tools.length ? tools.join(' · ') : 'None'}\n\n${assets.join('\n')}\n\n**Trophies**\n${trophies || 'None'}\n\n${tips(prefix)}`);
   },
 };
 

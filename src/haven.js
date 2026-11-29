@@ -14,6 +14,14 @@ const SEND_WINDOW = 10_250;
 // A failure whose reason is fine to show in chat.
 const refusal = (reason) => Object.assign(new Error(reason), { reason });
 
+// The colour someone's name shows in, as a number: their member list role's
+// (Haven puts the role they picked for their name there), the first colour
+// of a gradient. Null without a coloured role.
+const roleColor = (role) => {
+  const hex = /^#?([0-9a-f]{6})$/i.exec(role?.color ?? '')?.[1];
+  return hex ? parseInt(hex, 16) : null;
+};
+
 export class HavenClient extends EventEmitter {
   // `keyStore` is this server's encryption storage (db.keyStore), `uploads`
   // its saved upload links (db.uploadStore).
@@ -24,9 +32,10 @@ export class HavenClient extends EventEmitter {
     this.user = null;
     this.socket = null;
     this.retryTimer = null;
-    // Display name (lowercased) and id → { id, name, avatar, isGuest }, filled
-    // from messages and member lists. isGuest is only known once the person
-    // has been seen in a member list (messages don't carry it).
+    // Display name (lowercased) and id → { id, name, avatar, isGuest, color },
+    // filled from messages and member lists. isGuest and color (their name's,
+    // or null) are only known once the person has been seen in a member list
+    // (messages don't carry them).
     this.members = new Map();
     // Server channels, code → { code, id, name }, and which of them are
     // forums; true once the list has arrived since connecting.
@@ -114,8 +123,12 @@ export class HavenClient extends EventEmitter {
 
     // Who is online in a channel. Haven leaves isGuest out when it is false.
     this.socket.on('online-users', ({ channelCode, users }) => {
-      for (const u of users || []) this.remember(u.id, u.username, u.avatar, !!u.isGuest);
+      for (const u of users || []) this.remember(u.id, u.username, u.avatar, !!u.isGuest, roleColor(u.role));
       this.emit('members', channelCode);
+    });
+    // After a full list, changes come as just the people who changed.
+    this.socket.on('online-users-delta', ({ upsert }) => {
+      for (const u of upsert || []) this.remember(u.id, u.username, u.avatar, !!u.isGuest, roleColor(u.role));
     });
 
     // Everyone in a channel, offline too (what @mention autocomplete uses),
@@ -342,10 +355,13 @@ export class HavenClient extends EventEmitter {
   }
 
   // avatar: undefined = not known yet, null = has none.
-  remember(id, name, avatar, isGuest) {
+  remember(id, name, avatar, isGuest, color) {
     if (id == null || !name) return;
     const prev = this.members.get(id);
-    const entry = { id, name, login: prev?.login, avatar: avatar !== undefined ? avatar : prev?.avatar, isGuest: isGuest ?? prev?.isGuest };
+    const entry = {
+      id, name, login: prev?.login, avatar: avatar !== undefined ? avatar : prev?.avatar,
+      isGuest: isGuest ?? prev?.isGuest, color: color !== undefined ? color : prev?.color,
+    };
     this.members.set(id, entry);
     this.members.set(name.toLowerCase(), entry);
   }

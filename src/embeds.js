@@ -32,12 +32,13 @@ export function createEmbeds({ db, servers }) {
   db.restartEmbeds();
 
   // Posts `fields` ({ content, embeds, components }) as a reply to `message`
-  // where it was typed, and keeps it live for `command`. Resolves with its
-  // message id, or null if it wasn't sent or Haven never echoed it (then
-  // nothing is kept and clicks are ignored).
+  // where it was typed, and keeps it live for `command` when it has
+  // components (one without has nothing to click, so nothing to keep).
+  // Resolves with its message id, or null if it wasn't sent or Haven never
+  // echoed it (then nothing is kept and clicks are ignored).
   async function post(home, { channelCode, threadId, message, command }, fields, { status = TEMPORARY, responds = OWNER, players = [] } = {}) {
     const messageId = await home.client.postForEdit(channelCode, fields, { replyTo: message.id, threadId });
-    if (!messageId) return null;
+    if (!messageId || !fields.components?.length) return messageId;
     db.addEmbed(home.key, {
       messageId, channelId: home.client.channel(channelCode)?.id ?? null, threadId: threadId ?? null,
       userId: message.user_id, command, status, responds, components: fields.components ?? [], players, at: Date.now(),
