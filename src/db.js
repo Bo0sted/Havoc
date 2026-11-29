@@ -174,7 +174,7 @@ const PROFILE = [
   'earnings', 'earn', 'lose', 'promoClaimed', 'claimPromoTool', 'claimPromoCash', 'addCents', 'takeUpTo', 'daily',
   'claimDaily', 'lotteryStreak', 'lotteryWin', 'lotteryLoss', 'addItem', 'energy', 'setEnergy', 'surge', 'pocket',
   'addCharm', 'jailedUntil', 'jail', 'wheelSpins', 'setWheelSpins', 'buyWheelSpin', 'takeItem', 'buyBoost', 'sell',
-  'move', 'payBill', 'crew', 'hire', 'crewWorked', 'payroll', 'settlePayroll', 'relief', 'setRelief',
+  'move', 'payBill', 'crew', 'hire', 'crewWorked', 'payroll', 'settlePayroll', 'payCrewEarly', 'relief', 'setRelief',
   'trophies', 'claimEvent', 'huntSettings', 'setHuntSetting',
 ];
 
@@ -323,6 +323,7 @@ export function openDb(path) {
     payroll: q('SELECT since, energy FROM payroll WHERE server = ? AND user_id = ?'),
     addPayroll: q('INSERT INTO payroll (server, user_id, since, energy) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET energy = energy + excluded.energy'),
     paidCrew: q('UPDATE crew SET owed = 0, trips = 0, energy = 0 WHERE server = ? AND user_id = ?'),
+    paidWages: q('UPDATE crew SET owed = 0, trips = 0 WHERE server = ? AND user_id = ?'),
     relief: q('SELECT 1 FROM overtime_relief WHERE server = ? AND user_id = ?'),
     reliefOn: q('INSERT OR IGNORE INTO overtime_relief (server, user_id) VALUES (?, ?)'),
     reliefOff: q('DELETE FROM overtime_relief WHERE server = ? AND user_id = ?'),
@@ -749,6 +750,14 @@ export function openDb(path) {
       for (const id of quit) s.fire.run(id);
       s.paidCrew.run(server, userId);
       s.dropPayroll.run(server, userId);
+    }),
+    // Paying the crew early (?crew payroll): takes `cost` in cash and clears
+    // what they're owed, while the payroll and their overtime keep running
+    // until payday. False, and nothing changes, if they can't afford it.
+    payCrewEarly: (server, userId, cost) => atomic(() => {
+      if (s.takeCents.run(cost, server, userId, cost).changes === 0) return false;
+      s.paidWages.run(server, userId);
+      return true;
     }),
 
     // ?link: someone's profile on one server used in place of theirs on

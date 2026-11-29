@@ -10,10 +10,12 @@
 // workers' comp pays their bill.
 // Crew are paid a flat wage for every trip they work (about 40% of an
 // average catch), plus workers' comp on top by how dangerous the job is. It
-// adds up until payday, 24 hours after the first trip since the last one,
-// and is collected like a hospital bill on the next economy command. Past a
-// SHIFT of trips in a pay period a crewmate is on overtime, unless relief is
-// on (?crew overtime on): then they sit out until payday instead.
+// adds up until payday, 6 hours after the first trip since the last one,
+// and is collected like a hospital bill on the next economy command. It can
+// be paid early in cash (?crew payroll), but the pay period keeps running,
+// so overtime only resets on payday. Past a SHIFT of trips in a pay period a
+// crewmate is on overtime, unless relief is on (?crew overtime on): then
+// they sit out until payday instead.
 import { randomInt } from 'node:crypto';
 import { toolById, rankOf } from './tools.js';
 import { rollTier, pick, foundLine } from './gather.js';
@@ -25,9 +27,9 @@ import { formatWait } from './duration.js';
 
 export const BOSS = 5;
 const HURT = 3_600_000;
-const DAY = 86_400_000;
+const PAY_PERIOD = 21_600_000;
 // The trips' energy each crewmate works in a pay period before their wage goes up to OVERTIME.
-export const SHIFT = 120;
+export const SHIFT = 60;
 const OVERTIME = 1.5;
 
 // `comp` is workers' comp, as a % of wages. `start` is where they work
@@ -165,7 +167,7 @@ export function crewTrip(db, server, userId, party, { energy, stream, emoji, ver
 // just sat out, and which jobs that leaves with nobody.
 export function reliefLine(db, server, userId, off, prefix) {
   const pay = db.payroll(server, userId);
-  const at = pay ? ` <t:${Math.ceil((pay.since + DAY) / 1000)}:R>` : '';
+  const at = pay ? ` <t:${Math.ceil((pay.since + PAY_PERIOD) / 1000)}:R>` : '';
   const crew = db.crew(server, userId);
   const empty = Object.keys(JOBS).filter((job) => off.some((c) => c.job === job) && crew.every((c) => c.job !== job || c.energy >= SHIFT));
   const alone = empty.length
@@ -192,7 +194,7 @@ export function owed(crew) {
 // When payday is ({ at, wages, comp }), or null with nothing running.
 export function nextPayday(db, server, userId) {
   const pay = db.payroll(server, userId);
-  return pay && { at: pay.since + DAY, ...owed(db.crew(server, userId)) };
+  return pay && { at: pay.since + PAY_PERIOD, ...owed(db.crew(server, userId)) };
 }
 
 // Payday, if it's due: wages and workers' comp, collected like a hospital
@@ -200,7 +202,7 @@ export function nextPayday(db, server, userId) {
 // quits, newest hire first. Returns the line to post, or null.
 export function payday(db, server, userId, now = Date.now()) {
   const pay = db.payroll(server, userId);
-  if (!pay || now - pay.since < DAY) return null;
+  if (!pay || now - pay.since < PAY_PERIOD) return null;
   const crew = db.crew(server, userId);
   const { wages, comp } = owed(crew);
   if (!wages) {

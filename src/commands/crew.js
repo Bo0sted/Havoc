@@ -13,8 +13,8 @@ const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 export default {
   name: 'crew',
   category: 'economy',
-  usage: ['', 'hire <fish|mine|hunt> [name]', 'fire <name>', 'rename <name> <new name>', 'overtime [on|off]'],
-  description: `deckhands, miners and hunting guides who catch alongside you and share your risk of the hospital (with ${BOSS} able to work you're the boss and can't get hurt); they need Workers' Comp from the shop and are paid once a day; \`overtime\` shows who's near it, and \`overtime on\` sits out anyone who reaches it until payday`,
+  usage: ['', 'hire <fish|mine|hunt> [name]', 'fire <name>', 'rename <name> <new name>', 'overtime [on|off]', 'payroll'],
+  description: `deckhands, miners and hunting guides who catch alongside you and share your risk of the hospital (with ${BOSS} able to work you're the boss and can't get hurt); they need Workers' Comp from the shop and are paid every 6 hours; \`payroll\` (or \`salary\`) pays them early, though overtime keeps counting until payday; \`overtime\` shows who's near it, and \`overtime on\` sits out anyone who reaches it until payday`,
   cooldown: 5_000,
   economy: true,
   async run({ prefix, args, user, server, db, track, reply, notHere, awaitAnswer }) {
@@ -27,12 +27,14 @@ export default {
       case 'fire': return fire(rest.join(' '), ctx);
       case 'rename': return rename(rest, ctx);
       case 'overtime': return overtime(rest[0], ctx);
+      case 'payroll':
+      case 'salary': return payroll(ctx);
       default: return reply(usage(prefix));
     }
   },
 };
 
-const usage = (prefix) => `Usage: \`${prefix}crew\`, \`${prefix}crew hire <fish|mine|hunt> [name]\`, \`${prefix}crew fire <name>\`, \`${prefix}crew rename <name> <new name>\` or \`${prefix}crew overtime [on|off]\``;
+const usage = (prefix) => `Usage: \`${prefix}crew\`, \`${prefix}crew hire <fish|mine|hunt> [name]\`, \`${prefix}crew fire <name>\`, \`${prefix}crew rename <name> <new name>\`, \`${prefix}crew overtime [on|off]\` or \`${prefix}crew payroll\``;
 const find = (crew, name) => crew.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
 
 // Each job's outfit, crew (who's hurt or sitting out overtime) and next hire, then payday.
@@ -134,6 +136,17 @@ function overtime(arg, { prefix, user, server, db, reply }) {
     ...sections,
     `\`${prefix}crew overtime on\` gives anyone who reaches overtime the rest of the pay period off; \`${prefix}crew overtime off\` keeps them working at 1.5×.`,
   ]);
+}
+
+// Paying the crew what they're owed so far, in cash. The pay period keeps
+// running, so overtime still counts until payday.
+function payroll({ user, server, db, track, reply }) {
+  const pay = nextPayday(db, server.key, user.id);
+  if (!pay?.wages) return reply("💰 Your crew isn't owed anything right now.");
+  const cost = pay.wages + pay.comp;
+  if (!db.payCrewEarly(server.key, user.id, cost)) return reply(`Paying your crew now costs ${formatMoney(cost)}. You only have ${formatMoney(db.cents(server.key, user.id))}.`);
+  track.lost('crew', cost);
+  return reply(`💰 You paid your crew early: ${lost(pay.wages)} in wages + ${lost(pay.comp)} workers' comp. Overtime still counts until payday <t:${stamp(pay.at)}:R>.`);
 }
 
 // Letting someone go pays what they're owed so far.
