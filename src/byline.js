@@ -12,6 +12,13 @@ export async function byline(client, who, channelCode) {
   };
 }
 
+// The byline of whoever an embed (its row in the embeds table) belongs to,
+// for redrawing it after a click; none when they're not in the member list.
+export async function ownerByline(client, embed) {
+  const who = client.members.get(embed.user_id);
+  return who ? byline(client, who, client.channelById(embed.channel_id)?.code) : {};
+}
+
 // A picture Haven takes in an embed, or null: one of its /uploads/ files or
 // an https link, as its own check has it. Haven refuses the whole message
 // over a picture it doesn't take, so anything else is left out.

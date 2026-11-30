@@ -148,7 +148,7 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
     if (!cmd?.interact) return;
     try {
       await cmd.interact({
-        prefix, commands, home, embed, interaction,
+        prefix, commands, home, embed, interaction, db: cmd.category === 'economy' ? db.linked : db,
         edit: (parts) => embeds.edit(home, embed, parts),
         end: (parts) => embeds.end(home, embed, parts),
       });

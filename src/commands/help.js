@@ -1,5 +1,6 @@
 import { chunks } from '../chunks.js';
-import { byline } from '../byline.js';
+import { byline, ownerByline } from '../byline.js';
+import { pager, turnTo } from '../pager.js';
 
 // Pages in the order they're listed, with the emoji their dropdown entry
 // shows; admin commands always go last. Crew and ?mp are economy commands
@@ -61,21 +62,14 @@ function pages(prefix, commands, { isAdmin, dm }) {
     });
 }
 
-// A page as an embed under `top` (whoever asked: see src/byline.js), with a
-// dropdown of every page and Previous, the page counter and Next under it.
-// Each custom_id carries the page shown and whether the list has admin commands.
+// A page as an embed under `top` (whoever asked: see src/byline.js), with
+// the page controls under it (src/pager.js). Each custom_id carries the page
+// shown and whether the list has admin commands.
 function view(list, page, isAdmin, top) {
   const id = (action) => `help:${page}:${action}${isAdmin ? ':admin' : ''}`;
   return {
     embeds: [{ ...top, title: 'Havoc commands', description: list[page].text }],
-    components: [
-      { type: 1, components: [{ type: 3, custom_id: id('pick'), options: list.map((p, i) => ({ label: p.title, value: String(i), emoji: { name: p.emoji }, default: i === page })) }] },
-      { type: 1, components: [
-        { type: 2, style: 1, label: '◀ Previous', custom_id: id('prev'), disabled: page === 0 },
-        { type: 2, style: 2, label: `Page ${page + 1} of ${list.length}`, custom_id: id('count'), disabled: true },
-        { type: 2, style: 1, label: 'Next ▶', custom_id: id('next'), disabled: page === list.length - 1 },
-      ] },
-    ],
+    components: pager(list, page, id),
   };
 }
 
@@ -97,11 +91,6 @@ export default {
   async interact({ prefix, commands, home, embed, interaction, edit }) {
     const [, shown, action, admin] = interaction.custom_id.split(':');
     const list = pages(prefix, commands, { isAdmin: admin === 'admin', dm: false });
-    const to = action === 'pick' ? Number(interaction.values?.[0]) : Number(shown) + (action === 'next' ? 1 : -1);
-    // A page number from before the list changed is kept in range.
-    const page = Math.min(Math.max(Number.isInteger(to) ? to : 0, 0), list.length - 1);
-    const who = home.client.members.get(embed.user_id);
-    const top = who ? await byline(home.client, who, home.client.channelById(embed.channel_id)?.code) : {};
-    await edit(view(list, page, admin === 'admin', top));
+    await edit(view(list, turnTo(interaction, action, shown, list.length), admin === 'admin', await ownerByline(home.client, embed)));
   },
 };

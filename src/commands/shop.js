@@ -6,6 +6,8 @@ import { claimGame } from '../games.js';
 import { formatWait } from '../duration.js';
 import { green, gained, lost } from '../colors.js';
 import { drawCharm, kickedIn } from '../charms.js';
+import { byline, ownerByline } from '../byline.js';
+import { pager, turnTo } from '../pager.js';
 
 // Trading in a tool when upgrading is worth half of what's left of it
 // (guns and safes don't wear, so half their price).
@@ -39,8 +41,12 @@ export default {
   economy: true,
   // Browsing has its own cooldown, so looking never holds up buying.
   cooldownFor: (args) => (args.length ? null : { name: 'shop list', cooldown: 5_000 }),
-  async run({ prefix, args, user, server, db, track, reply, notHere, awaitAnswer }) {
-    if (!args.length) return reply(list(prefix, user, server, db));
+  // On its own, a temporary embed that only answers whoever asked (src/embeds.js).
+  async run({ prefix, args, user, home, server, remote, message, channel, db, track, reply, replyParts, notHere, awaitAnswer }) {
+    if (!args.length) {
+      const top = await byline(home.client, { id: message.user_id, name: message.username, avatar: message.avatar }, channel?.code);
+      return replyParts(view(prefix, pages(prefix, user, server, db), 0, top, remote));
+    }
     if (!user) return notHere();
     // Anything after ?shop is an item to buy, except "promo <name>".
     if (args[0].toLowerCase() === 'promo') {
@@ -48,6 +54,13 @@ export default {
       return redeem(args.slice(1).join(' '), { user, server, db, track, reply });
     }
     return buy(args.join(' '), { prefix, user, server, db, track, reply, awaitAnswer });
+  },
+  // Previous, Next or a page from the dropdown turns the message to it. One
+  // opened while remote stays without anyone's things or promos.
+  async interact({ prefix, home, embed, interaction, db, edit }) {
+    const [, shown, action, remote] = interaction.custom_id.split(':');
+    const list = pages(prefix, remote ? null : { id: embed.user_id }, home, db);
+    await edit(view(prefix, list, turnTo(interaction, action, shown, list.length), await ownerByline(home.client, embed), remote));
   },
 };
 
@@ -74,29 +87,49 @@ function owned(user, server, db) {
   ]);
 }
 
-function list(prefix, user, server, db) {
+// The shop a page at a time, each with the emoji its dropdown entry shows
+// and its sections (a bold heading and its items) under the green key.
+// Someone's unclaimed promos get a page of their own at the end.
+function pages(prefix, user, server, db) {
   const mine = owned(user, server, db);
   const line = (item, text) => {
     const rest = `${item.name} · ${formatMoney(item.price)} · ${text}`;
     return `**${numberOf(item)}.** ${mine.has(item.id) ? green(rest) : rest}`;
   };
   const tools = (k) => kind(k).map((t) => line(t, `up to ${t.max} ${KINDS[k].unit}`));
+  const outfits = (k) => kind(k).map((t) => line(t, outfit(t)));
+  const page = (title, emoji, ...sections) => ({ title, emoji, text: [`## ${title}`, '🟢 = Items you have', ...sections.map((s) => s.join('\n'))].join('\n') });
   const promos = user ? PROMOS.filter((p) => !db.promoClaimed(server.key, user.id, p.id)) : [];
-  // One section per category, so a long list splits between categories.
   return [
-    [`**Shop** (buy with \`${prefix}shop <number>\`, e.g. \`${prefix}shop 1\`)`, '🟢 = Items you have'],
-    [`${KINDS.pole.emoji} **Fishing poles**`, ...tools('pole')],
-    [`${KINDS.pickaxe.emoji} **Pickaxes**`, ...tools('pickaxe')],
-    ['🪪 **Licenses** (yours for good)', ...LICENSES.filter((l) => !l.crew).map((l) => line(l, `needed ${l.needed}`))],
-    [`${KINDS.gun.emoji} **Guns** (never break; 1 round a hunt)`, ...kind('gun').map((g) => line(g, game(g)))],
-    ['📦 **Ammo**', ...AMMO.map((a) => line(a, `${a.rounds} rounds for the ${gunFor(a).name}`))],
-    [`${KINDS.safe.emoji} **Safes** (room for things outside your Backpack)`, ...kind('safe').map((t) => line(t, `holds ${t.space.toLocaleString('en-US')} items`))],
-    ['⚡ **Recovery** (used right away, one an hour)', ...BOOSTS.map((b) => line(b, gives(b)))],
-    [`👷 **Crew** (see \`${prefix}crew\`; 2 crew per job without an outfit, each perk adds to the last)`,
-      ...LICENSES.filter((l) => l.crew).map((l) => line(l, `needed ${l.needed}`)),
-      ...['boat', 'mine_site', 'land'].flatMap((k) => kind(k).map((t) => line(t, `${KINDS[k].emoji} ${outfit(t)}`)))],
-    ...(promos.length ? [['🎁 **Your promos**', ...promos.map((p) => `\`${prefix}shop promo ${p.id}\` ${p.label}`)]] : []),
-  ].map((section) => section.join('\n'));
+    page('Fishing & Mining', KINDS.pole.emoji,
+      [`${KINDS.pole.emoji} **Fishing poles**`, ...tools('pole')],
+      [`${KINDS.pickaxe.emoji} **Pickaxes**`, ...tools('pickaxe')]),
+    page('Hunting', KINDS.gun.emoji,
+      ['🪪 **Licenses** (yours for good)', ...LICENSES.filter((l) => !l.crew).map((l) => line(l, `needed ${l.needed}`))],
+      [`${KINDS.gun.emoji} **Guns** (never break; 1 round a hunt)`, ...kind('gun').map((g) => line(g, game(g)))],
+      ['📦 **Ammo**', ...AMMO.map((a) => line(a, `${a.rounds} rounds for the ${gunFor(a).name}`))]),
+    page('Safes & Recovery', KINDS.safe.emoji,
+      [`${KINDS.safe.emoji} **Safes** (room for things outside your Backpack)`, ...kind('safe').map((t) => line(t, `holds ${t.space.toLocaleString('en-US')} items`))],
+      ['⚡ **Recovery** (used right away, one an hour)', ...BOOSTS.map((b) => line(b, gives(b)))]),
+    page('Crew', '👷',
+      [`See \`${prefix}crew\`. 2 crew per job without an outfit, and each perk adds to the last.`],
+      ['🪪 **License** (yours for good)', ...LICENSES.filter((l) => l.crew).map((l) => line(l, `needed ${l.needed}`))],
+      [`${KINDS.boat.emoji} **Boats**`, ...outfits('boat')],
+      [`${KINDS.mine_site.emoji} **Mine sites**`, ...outfits('mine_site')],
+      [`${KINDS.land.emoji} **Hunting land**`, ...outfits('land')]),
+    ...(promos.length ? [{ title: 'Your promos', emoji: '🎁', text: ['## Your promos', ...promos.map((p) => `\`${prefix}shop promo ${p.id}\` ${p.label}`)].join('\n') }] : []),
+  ];
+}
+
+// A page as an embed under `top` (whoever asked: see src/byline.js), how to
+// buy in the footer and the page controls under it (src/pager.js). Each
+// custom_id carries the page shown and whether it was opened while remote.
+function view(prefix, list, page, top, remote) {
+  const id = (action) => `shop:${page}:${action}${remote ? ':remote' : ''}`;
+  return {
+    embeds: [{ ...top, title: 'Havoc shop', description: list[page].text, footer: { text: `Buy with ${prefix}shop <number> or its name, e.g. ${prefix}shop 1` } }],
+    components: pager(list, page, id),
+  };
 }
 
 // By number, or by name. A name that fits several items (a store selling
