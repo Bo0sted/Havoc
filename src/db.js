@@ -19,6 +19,7 @@ const SCHEMA = `
     server TEXT NOT NULL, channel_id INTEGER NOT NULL,
     PRIMARY KEY (server, channel_id)
   );
+  CREATE TABLE IF NOT EXISTS nsfw_servers (server TEXT NOT NULL PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS dailies (
     server TEXT NOT NULL, user_id INTEGER NOT NULL, last INTEGER NOT NULL, streak INTEGER NOT NULL,
     PRIMARY KEY (server, user_id)
@@ -235,6 +236,9 @@ export function openDb(path) {
     botChannels: q('SELECT channel_id FROM bot_channels WHERE server = ? ORDER BY rowid'),
     addBotChannel: q('INSERT OR IGNORE INTO bot_channels (server, channel_id) VALUES (?, ?)'),
     removeBotChannel: q('DELETE FROM bot_channels WHERE server = ? AND channel_id = ?'),
+    nsfw: q('SELECT 1 FROM nsfw_servers WHERE server = ?'),
+    nsfwOn: q('INSERT OR IGNORE INTO nsfw_servers (server) VALUES (?)'),
+    nsfwOff: q('DELETE FROM nsfw_servers WHERE server = ?'),
     ...totals(ownRows),
     daily: q('SELECT last, streak FROM dailies WHERE server = ? AND user_id = ?'),
     setDaily: q('INSERT INTO dailies (server, user_id, last, streak) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET last = excluded.last, streak = excluded.streak'),
@@ -428,6 +432,11 @@ export function openDb(path) {
     // Adds the channel, or removes it if it was already there. True when added.
     toggleBotChannel: (server, channelId) =>
       s.removeBotChannel.run(server, channelId).changes === 0 && s.addBotChannel.run(server, channelId).changes > 0,
+
+    // Whether an admin turned NSFW on for a server (?nsfw); off by default.
+    nsfw: (server) => !!s.nsfw.get(server),
+    // True when it changed (false if it was already that way).
+    setNsfw: (server, on) => (on ? s.nsfwOn : s.nsfwOff).run(server).changes > 0,
 
     cents: (server, userId) => s.cents.get(server, userId)?.cents ?? 0,
     // What someone keeps in their Backpack (the default) or safe, as { item, qty }.

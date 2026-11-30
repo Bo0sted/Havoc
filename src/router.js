@@ -87,6 +87,8 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
       const track = tracker(data, server.key, userId);
       await cmd.run({
         cmd, prefix, args, message, channel, threadId, dm: dm ?? null, isAdmin, remote, home, server, db: data, cooldowns, commands, servers, track, reminders, embeds,
+        // Whether NSFW is on (?nsfw) where the replies land, even while remote.
+        nsfw: db.nsfw(home.key),
         // The person running it, or null while remote: their id on this
         // server means someone else (or no one) on the other one.
         user: remote ? null : { id: userId, name: message.username, avatar: message.avatar },

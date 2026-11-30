@@ -29,6 +29,7 @@ import blowup from './blowup.js';
 import id from './id.js';
 import cooldown from './cooldown.js';
 import botchannel from './botchannel.js';
+import nsfw from './nsfw.js';
 import energy from './energy.js';
 import remote from './remote.js';
 import pfp from './pfp.js';
@@ -44,4 +45,4 @@ import keys from './keys.js';
 import link from './link.js';
 import embeds from './embeds.js';
 
-export default [help, cat, dog, fox, duck, funfact, reddit, dadjoke, advice, pokemon, fish, mine, hunt, crew, daily, wheel, lottery, hangman, money, charm, value, sell, safe, give, shop, top, gdp, bet, mp, blowup, id, remind, snooze, cooldown, botchannel, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, embeds, link];
+export default [help, cat, dog, fox, duck, funfact, reddit, dadjoke, advice, pokemon, fish, mine, hunt, crew, daily, wheel, lottery, hangman, money, charm, value, sell, safe, give, shop, top, gdp, bet, mp, blowup, id, remind, snooze, cooldown, botchannel, nsfw, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, embeds, link];

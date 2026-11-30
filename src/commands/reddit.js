@@ -3,8 +3,9 @@ import { getJson } from '../web.js';
 // One random picture post per use, from meme-api.com: an unofficial,
 // open-source service in front of Reddit (github.com/D3vd/Meme_Api). It only
 // checks that a post is a picture; with no subreddit it picks one of its own
-// meme subreddits. An NSFW or spoiler post is never shown, and never
-// swapped for another (one post per use; only a failure is retried).
+// meme subreddits. A spoiler post is never shown, nor an NSFW one unless
+// NSFW is on for the server (?nsfw), and neither is swapped for another
+// (one post per use; only a failure is retried).
 const API = 'https://meme-api.com/gimme';
 
 // A subreddit's name as Reddit allows it, with or without "r/" in front.
@@ -34,10 +35,10 @@ export default {
   name: 'reddit',
   category: 'fun',
   usage: ['', '<subreddit>'],
-  description: 'a random picture post from a meme subreddit, or from the subreddit you name (NSFW and spoiler posts are never shown)',
+  description: 'a random picture post from a meme subreddit, or from the subreddit you name (NSFW posts only on servers with NSFW on, spoiler posts never)',
   cooldown: 5_000,
   rateLimit: { max: 30, per: 60_000 }, // meme-api publishes no limit: a courtesy cap
-  async run({ prefix, args, reply, replyParts }) {
+  async run({ prefix, args, nsfw, reply, replyParts }) {
     const name = args.length === 1 ? SUBREDDIT.exec(args[0])?.[1] : null;
     if (args.length && !name) return reply(`Usage: \`${prefix}reddit\` or \`${prefix}reddit <subreddit>\``);
     let post;
@@ -49,7 +50,7 @@ export default {
       throw err;
     }
     // Haven only shows https pictures (up to 512 characters of link).
-    if (post.nsfw || post.spoiler || !/^https:\/\//.test(post.url ?? '') || post.url.length > 512) {
+    if ((post.nsfw && !nsfw) || post.spoiler ||!/^https:\/\//.test(post.url ?? '') || post.url.length > 512) {
       return reply(`That one from **r/${post.subreddit}** isn't something I can post. Try again!`);
     }
     return replyParts({
