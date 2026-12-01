@@ -1,4 +1,5 @@
 import { parseWhen, whenProblem, preview, keyboardOnly, MAX_TEXT, MAX_REMINDERS } from '../reminders.js';
+import { byline } from '../byline.js';
 
 const sec = (ms) => Math.floor(ms / 1000);
 
@@ -49,7 +50,7 @@ export default {
   },
 };
 
-async function create({ prefix, args, channel, threadId, dm, server, db, user, reminders, isGuest, reply }, typed) {
+async function create({ prefix, args, channel, threadId, dm, server, db, user, reminders, isGuest, reply, replyParts }, typed) {
   const when = parseWhen(args);
   if (!when) return reply(`That's not a time I understand. Try \`${prefix}remind 2hr take the trash out\`, or \`${prefix}remind\` for every kind of time.`);
   const problem = whenProblem(when.at);
@@ -67,7 +68,12 @@ async function create({ prefix, args, channel, threadId, dm, server, db, user, r
     return reply(`You already have ${MAX_REMINDERS} reminders. Cancel one with \`${prefix}remind delete <number>\` first.`);
   }
   reminders.run();
-  return reply(`⏰ Got it. I'll remind you <t:${sec(when.at)}:R> (<t:${sec(when.at)}:f>).`);
+  const done = `I'll remind you <t:${sec(when.at)}:R> (<t:${sec(when.at)}:f>).`;
+  // An embed under their picture and name (src/byline.js), but text in a DM:
+  // an embed there would skip the encryption.
+  if (dm) return reply(`⏰ Got it. ${done}`);
+  const top = await byline(server.client, user, channel.code);
+  return replyParts({ embeds: [{ ...top, title: '⏰ Got it', description: done }] });
 }
 
 function list({ prefix, server, db, user, reply }, here) {

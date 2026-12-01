@@ -441,10 +441,13 @@ export class HavenClient extends EventEmitter {
       await this.ask('get-channel-members', { code: channelCode }, 'channel-members', (c) => c === channelCode);
     }
     const member = this.members.get(key);
-    if (member && member.avatar === undefined) {
-      await this.ask('get-user-profile', { userId: member.id }, 'profile', (id) => id === member.id);
-    }
+    if (member) await this.loadProfile(member.id);
     return this.members.get(key) ?? null;
+  }
+
+  // Someone's profile (name and avatar), unless their avatar is known already.
+  async loadProfile(id) {
+    if (this.members.get(id)?.avatar === undefined) await this.ask('get-user-profile', { userId: id }, 'profile', (p) => p === id);
   }
 
   // Someone's login name (what an @mention has to use to ping them), from

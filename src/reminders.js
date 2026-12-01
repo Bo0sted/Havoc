@@ -4,7 +4,11 @@
 // was unreachable) goes off as soon as that server's channel list is back.
 // A reminder pings its owner (not in a 1:1 DM, where the message itself
 // notifies), and for a day after it goes off it can be snoozed by its owner
-// reacting 1️⃣ 2️⃣ 3️⃣ to it, or with ?snooze.
+// with its buttons (reacting 1️⃣ 2️⃣ 3️⃣ in a DM, where Haven ignores
+// clicks), or with ?snooze.
+import { byline } from './byline.js';
+import { greyed } from './embeds.js';
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -16,8 +20,10 @@ export const MAX_REMINDERS = 100;
 // How long after going off a reminder can still be snoozed.
 export const SNOOZE_WINDOW = DAY;
 export const SNOOZE_DEFAULT = HOUR;
-// The reactions Havoc puts on a reminder, and how long each snoozes it.
-const REACTIONS = [['1️⃣', HOUR, '1 hour'], ['2️⃣', 12 * HOUR, '12 hours'], ['3️⃣', DAY, '1 day']];
+// A reminder's snooze buttons (the reactions Havoc puts on one in a DM),
+// and how long each snoozes it.
+const SNOOZES = [['1️⃣', HOUR, '1 hour'], ['2️⃣', 12 * HOUR, '12 hours'], ['3️⃣', DAY, '1 day']];
+const BUTTONS = [{ type: 1, components: SNOOZES.map(([, , label], i) => ({ type: 2, style: 1, label, custom_id: `remind:snooze:${i}` })) }];
 
 const UNITS = {
   m: MINUTE, min: MINUTE, mins: MINUTE, minute: MINUTE, minutes: MINUTE,
@@ -80,20 +86,34 @@ export function preview(text, max = 60) {
 // lose it ("@everyone" becomes "everyone"); one inside a word (an email) stays.
 const unmention = (text) => text.replace(/(?<!\w)@+/g, '');
 
-// A reminder's message: the owner's mention (none in a 1:1 DM), its text and
-// fields, then how to snooze it, or once it's snoozed, until when.
-export function reminderText(r, mention, prefix, { late = false, snoozedUntil = null } = {}) {
-  const text = unmention(keyboardOnly(r.text));
-  const lines = ['# ⏰ Reminder', mention ? `${mention} ${text}` : text, '', `\`Scheduled on:\` <t:${sec(r.created)}:R>`];
+// The lines under a reminder's text: its fields, then until when it's
+// snoozed, or `how` to snooze it.
+function fields(r, { late = false, snoozedUntil = null }, how) {
+  const lines = [`\`Scheduled on:\` <t:${sec(r.created)}:R>`];
   if (r.snoozes) lines.push(`\`Snoozed:\` ${r.snoozes} ${r.snoozes === 1 ? 'time' : 'times'}`);
   if (late) lines.push(`\`Was due:\` <t:${sec(r.due)}:R>`);
-  if (snoozedUntil) {
-    lines.push(`\`Snoozed until:\` <t:${sec(snoozedUntil)}:f>`);
-  } else {
-    lines.push(`Snooze by reacting to this message or using \`${prefix}snooze <time>\``);
-    lines.push(REACTIONS.map(([emoji, , label]) => `${emoji} ${label}`).join(' · '));
-  }
-  return lines.join('\n');
+  return [...lines, ...(snoozedUntil ? [`\`Snoozed until:\` <t:${sec(snoozedUntil)}:f>`] : how)];
+}
+
+// A reminder's message in a DM: the owner's mention (none in a 1:1 DM),
+// its text and fields, and how to snooze it by reacting.
+export function reminderText(r, mention, prefix, opts = {}) {
+  const text = unmention(keyboardOnly(r.text));
+  return ['# ⏰ Reminder', mention ? `${mention} ${text}` : text, '', ...fields(r, opts, [
+    `Snooze by reacting to this message or using \`${prefix}snooze <time>\``,
+    SNOOZES.map(([emoji, , label]) => `${emoji} ${label}`).join(' · '),
+  ])].join('\n');
+}
+
+// A reminder in a channel, as an embed under its owner's picture and name
+// (`top`, see src/byline.js) with snooze buttons, greyed out once it's
+// snoozed. The owner's mention goes in the message's text: only that pings.
+export function reminderParts(r, top, prefix, opts = {}) {
+  const how = [`Snooze with a button below or \`${prefix}snooze <time>\``];
+  return {
+    embeds: [{ ...top, title: '⏰ Reminder', description: [unmention(keyboardOnly(r.text)), '', ...fields(r, opts, how)].join('\n') }],
+    components: opts.snoozedUntil ? greyed(BUTTONS) : BUTTONS,
+  };
 }
 
 export function createReminders({ db, servers, prefix }) {
@@ -142,6 +162,14 @@ export function createReminders({ db, servers, prefix }) {
     return name ? `@${name}` : null;
   }
 
+  // The owner's picture and name for a reminder's embed, with its stripe in
+  // their name colour (src/byline.js); none when they can't be found.
+  async function ownerTop(client, r, code) {
+    await client.loadProfile(r.user_id);
+    const who = client.members.get(r.user_id);
+    return who ? byline(client, who, code) : {};
+  }
+
   async function deliver(server, r) {
     const { client } = server;
     let place = placeOf(client, r);
@@ -154,8 +182,12 @@ export function createReminders({ db, servers, prefix }) {
       console.warn(`[${server.name}] Dropped reminder ${r.id}: its channel is gone and its owner couldn't be DMed.`);
       return db.deleteReminder(r.id);
     }
-    const text = reminderText(r, await mentionFor(client, r, place), prefix, { late: Date.now() - r.due > MINUTE });
-    const id = await client.sendForEdit(place.code, text, { threadId: place.threadId, silent: false });
+    const mention = await mentionFor(client, r, place);
+    const opts = { late: Date.now() - r.due > MINUTE };
+    const where = { threadId: place.threadId, silent: false };
+    const id = place.dm
+      ? await client.sendForEdit(place.code, reminderText(r, mention, prefix, opts), where)
+      : await client.postForEdit(place.code, { content: mention ?? '', ...reminderParts(r, await ownerTop(client, r, place.code), prefix, opts) }, where);
     if (!id) {
       // Not sent (a DM that couldn't be encrypted), or Haven never showed it
       // (it refused it: too many messages at once, counting ones sent just
@@ -165,7 +197,7 @@ export function createReminders({ db, servers, prefix }) {
       return db.deleteReminder(r.id);
     }
     db.reminderSent(r.id, Date.now(), place.code, id);
-    for (const [emoji] of REACTIONS) client.react(id, emoji);
+    if (place.dm) for (const [emoji] of SNOOZES) client.react(id, emoji);
   }
 
   // Puts a reminder that went off back to waiting until `until`, and edits
@@ -176,8 +208,10 @@ export function createReminders({ db, servers, prefix }) {
     run();
     if (r.sent_id) {
       const { client } = server;
-      const mention = await mentionFor(client, r, { code: r.sent_code, dm: client.dmChannels.get(r.sent_code) });
-      client.edit(r.sent_code, r.sent_id, reminderText(r, mention, prefix, { late: r.sent_at - r.due > MINUTE, snoozedUntil: until }));
+      const dm = client.dmChannels.get(r.sent_code);
+      const opts = { late: r.sent_at - r.due > MINUTE, snoozedUntil: until };
+      if (dm) client.edit(r.sent_code, r.sent_id, reminderText(r, await mentionFor(client, r, { code: r.sent_code, dm }), prefix, opts));
+      else client.editParts(r.sent_id, reminderParts(r, await ownerTop(client, r, r.sent_code), prefix, opts));
     }
     return true;
   }
@@ -187,9 +221,28 @@ export function createReminders({ db, servers, prefix }) {
   async function reacted(server, { messageId, reactions }) {
     const r = db.reminderBySent(server.key, messageId);
     if (!r) return;
-    const pick = REACTIONS.find(([emoji]) => reactions?.some((x) => x.user_id === r.user_id && x.emoji === emoji));
+    const pick = SNOOZES.find(([emoji]) => reactions?.some((x) => x.user_id === r.user_id && x.emoji === emoji));
     if (pick) await snooze(server, r, Date.now() + pick[1]);
   }
 
-  return { run, snooze, reacted };
+  // A click on a reminder's snooze button: its owner's snoozes it (the
+  // buttons are then greyed out); anyone else's is ignored.
+  async function clicked(server, { interaction }) {
+    const r = db.reminderBySent(server.key, interaction.message_id);
+    const pick = SNOOZES[/^remind:snooze:(\d)$/.exec(interaction.custom_id)?.[1]];
+    if (r && pick && interaction.user?.id === r.user_id) await snooze(server, r, Date.now() + pick[1]);
+  }
+
+  // A day after going off a reminder can't be snoozed any more: its buttons
+  // are greyed out and it's forgotten.
+  async function expire() {
+    const before = Date.now() - SNOOZE_WINDOW;
+    for (const r of db.expiredReminders(before)) {
+      const client = servers.find((s) => s.key === r.server)?.client;
+      if (client && !client.dmChannels.has(r.sent_code)) await client.editParts(r.sent_id, { components: greyed(BUTTONS) });
+    }
+    db.purgeReminders(before);
+  }
+
+  return { run, snooze, reacted, clicked, expire };
 }

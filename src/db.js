@@ -333,6 +333,7 @@ export function openDb(path) {
     latestSentReminder: q('SELECT * FROM reminders WHERE server = ? AND user_id = ? AND sent_at >= ? ORDER BY sent_at DESC, id DESC LIMIT 1'),
     reminderBySent: q('SELECT * FROM reminders WHERE server = ? AND sent_id = ? AND sent_at IS NOT NULL'),
     snoozeReminder: q('UPDATE reminders SET due = ?, snoozes = snoozes + 1, sent_at = NULL, sent_code = NULL, sent_id = NULL WHERE id = ? AND sent_at IS NOT NULL'),
+    expiredReminders: q('SELECT * FROM reminders WHERE sent_at IS NOT NULL AND sent_at < ?'),
     purgeReminders: q('DELETE FROM reminders WHERE sent_at IS NOT NULL AND sent_at < ?'),
     encryptionKeys: q('SELECT ecdh, signing FROM encryption_keys WHERE server = ?'),
     setEncryptionKeys: q('INSERT INTO encryption_keys (server, ecdh, signing) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET ecdh = excluded.ecdh, signing = excluded.signing'),
@@ -773,6 +774,8 @@ export function openDb(path) {
     reminderBySent: (server, messageId) => s.reminderBySent.get(server, messageId) ?? null,
     // Back to waiting until `due`. False if it was already snoozed (or gone).
     snoozeReminder: (id, due) => s.snoozeReminder.run(due, id).changes > 0,
+    // Reminders that went off before `before` (too old to snooze), and clearing them out.
+    expiredReminders: (before) => s.expiredReminders.all(before),
     purgeReminders: (before) => s.purgeReminders.run(before),
 
     // One server's encryption storage (see Encryption): Havoc's own keys as

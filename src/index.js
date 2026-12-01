@@ -8,7 +8,7 @@ import { createCooldowns } from './cooldowns.js';
 import { createRouter } from './router.js';
 import commands from './commands/index.js';
 import { warmUp } from './wheel-gif.js';
-import { createReminders, SNOOZE_WINDOW } from './reminders.js';
+import { createReminders } from './reminders.js';
 import { createEmbeds } from './embeds.js';
 
 const PREFIX = process.env.PREFIX || 'h!';
@@ -45,11 +45,11 @@ setInterval(() => embeds.sweep().catch((err) => console.error('[embeds] Sweep fa
 warmUp(db).catch((err) => console.error('[wheel] Warm-up failed:', err));
 
 // Expired guest blocks, jail terms, stale cooldowns and reminders too old to
-// snooze are cleared out hourly.
+// snooze (their buttons greyed out first) are cleared out hourly.
 setInterval(() => {
   db.purgeGuestBlocks();
   db.purgeJail();
-  db.purgeReminders(Date.now() - SNOOZE_WINDOW);
+  reminders.expire().catch((err) => console.error('[reminders] Expiring failed:', err));
   cooldowns.prune();
 }, 3_600_000).unref();
 
@@ -61,6 +61,7 @@ for (const server of servers) {
   server.client.on('error', (err) => console.error(`[${server.name}] ${err.message}`));
   server.client.on('message', (event) => router.handle(server, event));
   server.client.on('interaction', (event) => router.interact(server, event));
+  server.client.on('interaction', (event) => reminders.clicked(server, event).catch((err) => console.error(`[${server.name}] Snoozing by button failed:`, err)));
   // Reminders that came due while this server was out of reach go off once
   // its channels are known again, and embeds that ended meanwhile (or with
   // a restart) are greyed out.
