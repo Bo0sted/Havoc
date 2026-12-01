@@ -15,6 +15,10 @@
 //      anything that goes wrong is logged to the console only
 //   8. an economy command that gained or lost money (through `track`) counts
 //      toward milestones (not while remote)
+// Every real command goes into the command log (?logs) with how it went:
+// 'denied' when step 1, 2, 3 or 5 stops it (unknown commands aren't
+// logged), 'cooldown' at step 6, else 'ran', or 'error' if it threw. Money
+// a command moves is logged under its name (src/reason.js, ?transactions).
 // Commands in the economy category get db.linked, which follows ?link;
 // everything else gets the plain db, so a link never reaches them.
 // A command waiting on an answer (awaitAnswer) sees the person's messages first.
@@ -25,6 +29,7 @@ import { countCommand } from './milestones.js';
 import { tracker } from './earnings.js';
 import { payday } from './crew.js';
 import { celebrate } from './events.js';
+import { because } from './reason.js';
 
 const GUEST_BLOCK = 12 * 3_600_000;
 const GUEST_REPLY = 'Guest accounts are unable to use economy commands';
@@ -43,6 +48,19 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
   const waiting = new Map();
   const answerKey = (home, channelCode, threadId, userId) => `${home.key}\n${channelCode}\n${threadId ?? ''}\n${userId}`;
 
+  // Resolves with the next message under `key` that `accepts` takes, or
+  // null after `ms`. Other messages go on as usual.
+  const answerFor = (key, accepts, ms) => new Promise((resolve) => {
+    const check = (answer) => accepts(answer) && (finish(answer), true);
+    const finish = (value) => {
+      clearTimeout(timer);
+      if (waiting.get(key) === check) waiting.delete(key);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), ms);
+    waiting.set(key, check);
+  });
+
   // `dm` is the DM or group DM it came from, or undefined in a server channel.
   async function handle(home, { channelCode, message, threadId, dm }) {
     const text = (message.content || '').trim();
@@ -51,41 +69,60 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
     const [word, ...args] = text.slice(prefix.length).trim().split(/\s+/);
     const cmd = byName.get((word || '').toLowerCase());
     if (!cmd) return;
-    if (dm && !cmd.dm) return;
 
     const userId = message.user_id;
     const isAdmin = home.admins.has(userId);
-    if (cmd.admin && !isAdmin) return;
     const channel = home.client.channel(channelCode);
-    if (!isAdmin && !dm && !inBotChannel(home, channel)) return;
+    // In a DM only the command's name is kept, never what follows it (a
+    // reminder's text, say).
+    const log = (status) => db.logCommand(home.key, userId, {
+      name: message.username ?? '', command: cmd.name, text: dm ? word : text.slice(prefix.length).trim(), channelId: dm ? null : channel?.id ?? null, status,
+    });
+    if (dm && !cmd.dm) return log('denied');
+    if (cmd.admin && !isAdmin) return log('denied');
+    if (!isAdmin && !dm && !inBotChannel(home, channel)) return log('denied');
 
     const server = (isAdmin && cmd.name !== 'remote' && remotes.get(remoteKey(home, userId))) || home;
     const remote = server !== home;
     const postParts = (fields, opts) => embeds.post(home, { channelCode, threadId, message, command: cmd.name }, fields, opts);
     const out = output(home, { channelCode, message, threadId }, remote && server.name, prefix, postParts);
     const busy = embeds.busy(home, userId);
-    if (busy) return out.reply(`You're in the middle of \`${prefix}${busy.command}\`. Other commands wait until it's over.`).catch(() => {});
+    if (busy) {
+      log('denied');
+      return out.reply(`You're in the middle of \`${prefix}${busy.command}\`. Other commands wait until it's over.`).catch(() => {});
+    }
     embeds.endFor(home, userId).catch((err) => console.error(`[${home.name}] Ending embeds failed:`, err));
     const data = cmd.category === 'economy' ? db.linked : db;
 
+    let ran = null;
     try {
-      if (cmd.economy && !isAdmin && (await refuseGuest(home, userId, channelCode, out))) return;
+      if (cmd.economy && !isAdmin && (await refuseGuest(home, userId, channelCode, out))) return log('denied');
       const jailed = cmd.economy && !cmd.jailFree ? data.jailedUntil(server.key, userId) - Date.now() : 0;
-      if (jailed > 0) return await out.reply(`🚔 You're in jail for another ${formatWait(jailed)}. Only \`${prefix}stats\` works until then.`);
+      if (jailed > 0) {
+        log('denied');
+        return await out.reply(`🚔 You're in jail for another ${formatWait(jailed)}. Only \`${prefix}stats\` works until then.`);
+      }
       if (!isAdmin) {
         // A subcommand can have a cooldown of its own (e.g. ?bet record).
         const timed = cmd.cooldownFor?.(args) ?? cmd;
         const wait = cooldowns.take(server.key, timed, userId);
-        if (wait) return await out.reply(timed.cooldownText?.(formatWait(wait)) ?? `⏳ Slow down! Try \`${prefix}${timed.name}\` again in ${formatWait(wait)}.`);
+        if (wait) {
+          log('cooldown');
+          return await out.reply(timed.cooldownText?.(formatWait(wait)) ?? `⏳ Slow down! Try \`${prefix}${timed.name}\` again in ${formatWait(wait)}.`);
+        }
       }
       const busy = cooldowns.takeGlobal(cmd);
-      if (busy) return await out.reply(`⏳ Everyone wants \`${prefix}${cmd.name}\` right now! It's free again in ${formatWait(busy)}.`);
-      const paid = cmd.economy && !remote && payday(data, server.key, userId);
+      if (busy) {
+        log('cooldown');
+        return await out.reply(`⏳ Everyone wants \`${prefix}${cmd.name}\` right now! It's free again in ${formatWait(busy)}.`);
+      }
+      ran = log('ran');
+      const paid = cmd.economy && !remote && because('payday', () => payday(data, server.key, userId));
       if (paid) await out.reply(paid);
-      const gift = cmd.economy && !remote && celebrate(data, server.key, userId);
+      const gift = cmd.economy && !remote && because('event', () => celebrate(data, server.key, userId));
       if (gift) await gift(out);
       const track = tracker(data, server.key, userId);
-      await cmd.run({
+      await because(cmd.name, () => cmd.run({
         cmd, prefix, args, message, channel, threadId, dm: dm ?? null, isAdmin, remote, home, server, db: data, cooldowns, commands, servers, track, reminders, embeds,
         // Whether NSFW is on (?nsfw) where the replies land, even while remote.
         nsfw: db.nsfw(home.key),
@@ -96,23 +133,14 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
         isGuest: (id) => server.client.isGuest(id, remote ? undefined : channelCode),
         // Resolves with this person's next message here that `accepts`
         // takes, or null after `ms`. Other messages go on as usual.
-        awaitAnswer: (accepts, ms) => new Promise((resolve) => {
-          const key = answerKey(home, channelCode, threadId, userId);
-          const check = (answer) => accepts(answer) && (finish(answer), true);
-          const finish = (value) => {
-            clearTimeout(timer);
-            if (waiting.get(key) === check) waiting.delete(key);
-            resolve(value);
-          };
-          const timer = setTimeout(() => finish(null), ms);
-          waiting.set(key, check);
-        }),
+        awaitAnswer: (accepts, ms) => answerFor(answerKey(home, channelCode, threadId, userId), accepts, ms),
         remotes: { get: () => remotes.get(remoteKey(home, userId)) ?? null, set: (s) => remotes.set(remoteKey(home, userId), s), clear: () => remotes.delete(remoteKey(home, userId)) },
         ...out,
-      });
+      }));
       if (cmd.economy && track.didMove && !remote) await milestone(home, { channelCode, message, threadId });
     } catch (err) {
       console.error(`[${home.name}] ${prefix}${cmd.name} failed:`, err);
+      if (ran) db.commandFailed(ran);
       out.reply(FAILED_REPLY).catch(() => {});
     }
   }
@@ -120,7 +148,7 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
   // A milestone reached is paid at once and announced with a ping: its own
   // message (not a reply, not silent) where the command was typed.
   async function milestone(home, { channelCode, message, threadId }) {
-    const congrats = countCommand(db.linked, home.key, message.user_id);
+    const congrats = because('milestone', () => countCommand(db.linked, home.key, message.user_id));
     if (!congrats) return;
     const login = await home.client.loginName(message.user_id, channelCode);
     home.client.send(channelCode, congrats(`@${login ?? message.username}`), { threadId, silent: false });
@@ -143,17 +171,20 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
 
   // A click or pick on a live embed's buttons or dropdowns, answered by the
   // `interact` of the command that posted it. Clicks the embed doesn't take
-  // (it ended, or isn't theirs) are ignored.
+  // (it ended, or isn't theirs) are ignored. `awaitAnswer` waits for the
+  // clicker's next message where the embed is, as in a command's run.
   async function interact(home, { interaction }) {
     const embed = embeds.click(home, interaction);
     const cmd = embed && byName.get(embed.command);
     if (!cmd?.interact) return;
+    const code = home.client.channelById(embed.channel_id)?.code;
     try {
-      await cmd.interact({
-        prefix, commands, home, embed, interaction, db: cmd.category === 'economy' ? db.linked : db,
+      await because(cmd.name, () => cmd.interact({
+        prefix, commands, servers, home, embed, interaction, db: cmd.category === 'economy' ? db.linked : db,
         edit: (parts) => embeds.edit(home, embed, parts),
         end: (parts) => embeds.end(home, embed, parts),
-      });
+        awaitAnswer: (accepts, ms) => answerFor(answerKey(home, code, embed.thread_id, interaction.user.id), accepts, ms),
+      }));
     } catch (err) {
       console.error(`[${home.name}] ${prefix}${cmd.name} button failed:`, err);
     }

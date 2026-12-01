@@ -22,7 +22,7 @@ const ECONOMY_GROUPS = [
   ['Money Making', ['fish', 'mine', 'hunt', 'daily', 'hangman', 'lottery']],
   ['Betting', ['wheel', 'bet']],
   ['Shop', ['shop', 'sell', 'value']],
-  ['Extra', ['money', 'safe', 'give', 'charm', 'top', 'gdp']],
+  ['Extra', ['money', 'transactions', 'safe', 'give', 'charm', 'top', 'gdp']],
 ];
 
 // An embed's text holds 4096 characters; this leaves room for the heading.

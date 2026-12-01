@@ -1,6 +1,7 @@
 // Havoc's storage: one SQLite file, every row keyed by server (its name,
 // lowercased) and Haven user id, never by display name.
 import { DatabaseSync } from 'node:sqlite';
+import { because, reason } from './reason.js';
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS cooldown_overrides (
@@ -165,6 +166,18 @@ const SCHEMA = `
     PRIMARY KEY (server, message_id)
   );
   CREATE INDEX IF NOT EXISTS embeds_owner ON embeds (server, user_id);
+  CREATE TABLE IF NOT EXISTS command_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    server TEXT NOT NULL, user_id INTEGER NOT NULL, name TEXT NOT NULL, command TEXT NOT NULL,
+    text TEXT NOT NULL, channel_id INTEGER, status TEXT NOT NULL, at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS command_log_owner ON command_log (server, user_id);
+  CREATE TABLE IF NOT EXISTS transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    server TEXT NOT NULL, user_id INTEGER NOT NULL, cents INTEGER NOT NULL, balance INTEGER NOT NULL,
+    reason TEXT, at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS transactions_owner ON transactions (server, user_id);
 `;
 
 // Columns added to a table after it first shipped: [table, column, definition].
@@ -173,6 +186,10 @@ const COLUMNS = [
   ['crew', 'energy', 'INTEGER NOT NULL DEFAULT 0'],
   ['embeds', 'players', "TEXT NOT NULL DEFAULT '[]'"],
 ];
+
+// The command log (?logs): someone's rows, or just those whose typed text
+// contains ?3 (any case), newest first.
+const LOGGED = `FROM command_log WHERE server = ?1 AND user_id = ?2 AND (?3 = '' OR instr(lower(text), lower(?3)) > 0)`;
 
 // Everything that acts on one person's economy profile, as (server, userId,
 // ...): in db.linked these follow ?link to the linked profile. A new economy
@@ -185,7 +202,7 @@ const PROFILE = [
   'claimDaily', 'lotteryStreak', 'lotteryWin', 'lotteryLoss', 'addItem', 'energy', 'setEnergy', 'surge', 'pocket',
   'addCharm', 'jailedUntil', 'jail', 'wheelSpins', 'setWheelSpins', 'buyWheelSpin', 'takeItem', 'buyBoost', 'sell',
   'move', 'payBill', 'crew', 'hire', 'crewWorked', 'payroll', 'settlePayroll', 'payCrewEarly', 'relief', 'setRelief',
-  'trophies', 'claimEvent', 'huntSettings', 'setHuntSetting',
+  'trophies', 'claimEvent', 'huntSettings', 'setHuntSetting', 'transactions',
 ];
 
 // A profile table's rows for everyone on server ?1, as (user_id, ...cols):
@@ -358,6 +375,15 @@ export function openDb(path) {
     links: q('SELECT * FROM links ORDER BY rowid'),
     setLink: q('INSERT INTO links (server, user_id, to_server, to_user) VALUES (?, ?, ?, ?)'),
     unlink: q('DELETE FROM links WHERE server = ? AND user_id = ?'),
+    logCommand: q('INSERT INTO command_log (server, user_id, name, command, text, channel_id, status, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
+    commandFailed: q("UPDATE command_log SET status = 'error' WHERE id = ?"),
+    loggedCount: q(`SELECT COUNT(*) AS n ${LOGGED}`),
+    commandLog: q(`SELECT * ${LOGGED} ORDER BY id DESC LIMIT ?4 OFFSET ?5`),
+    loggedPeople: q('SELECT user_id, name, MAX(id) AS last FROM command_log WHERE server = ? GROUP BY user_id'),
+    loggedName: q('SELECT name FROM command_log WHERE server = ? AND user_id = ? ORDER BY id DESC LIMIT 1'),
+    logCents: q('INSERT INTO transactions (server, user_id, cents, balance, reason, at) VALUES (?, ?, ?, ?, ?, ?)'),
+    transactionCount: q('SELECT COUNT(*) AS n FROM transactions WHERE server = ? AND user_id = ?'),
+    transactions: q('SELECT * FROM transactions WHERE server = ? AND user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?'),
   };
 
   // Runs fn inside one transaction: everything in it lands, or nothing does
@@ -374,6 +400,31 @@ export function openDb(path) {
     }
   }
 
+  // Every change to a wallet goes through these two, which log it for
+  // ?transactions with the balance after it and why (src/reason.js), in the
+  // transaction around them. takeCents is false, and nothing changes,
+  // without enough to take.
+  const logCents = (server, userId, cents) =>
+    s.logCents.run(server, userId, cents, s.cents.get(server, userId).cents, reason(), Date.now());
+  const addCents = (server, userId, cents) => {
+    s.addCents.run(server, userId, cents);
+    if (cents) logCents(server, userId, cents);
+  };
+  const takeCents = (server, userId, cents) => {
+    if (s.takeCents.run(cents, server, userId, cents).changes === 0) return false;
+    if (cents) logCents(server, userId, -cents);
+    return true;
+  };
+
+  // Page `page` (from 0) of `count` rows, `per` a page, newest first, as
+  // { count, pages, page, rows }; a page past the end shows the last one.
+  // `rows(limit, offset)` reads them.
+  const paged = (count, page, per, rows) => {
+    const pages = Math.max(1, Math.ceil(count / per));
+    const shown = Math.min(Math.max(page, 0), pages - 1);
+    return { count, pages, page: shown, rows: rows(per, shown * per) };
+  };
+
   // The profile someone's rows are under in db.linked: the one linked in
   // place of theirs (?link), or their own.
   function profileOf(server, userId) {
@@ -388,8 +439,8 @@ export function openDb(path) {
   // changes) when the giver doesn't have all of it.
   const transfer = (giver, taker, { cents = 0, lots = [] }, value) => atomic(() => {
     if (cents > 0) {
-      if (s.takeCents.run(cents, ...giver, cents).changes === 0) return false;
-      s.addCents.run(...taker, cents);
+      if (!takeCents(...giver, cents)) return false;
+      addCents(...taker, cents);
     }
     for (const { item, qty } of lots) {
       if (s.backpack.take.run(qty, ...giver, item, qty).changes === 0) return false;
@@ -406,17 +457,17 @@ export function openDb(path) {
   const settleHeld = (payouts) => atomic(() => {
     for (const [[server, userId], cents] of payouts) {
       s.dropBet.run(server, userId);
-      if (cents > 0) s.addCents.run(server, userId, cents);
+      if (cents > 0) addCents(server, userId, cents);
     }
   });
 
   // Bets still held when Havoc last stopped never finished: hand them back.
-  atomic(() => {
+  because('refund', () => atomic(() => {
     for (const bet of s.pendingBets.all()) {
-      s.addCents.run(bet.server, bet.user_id, bet.cents);
+      addCents(bet.server, bet.user_id, bet.cents);
       s.dropBet.run(bet.server, bet.user_id);
     }
-  });
+  }));
 
   const api = {
     overrides: (server) => new Map(s.overrides.all(server).map((r) => [r.command, r.ms])),
@@ -448,7 +499,7 @@ export function openDb(path) {
     // out (the whole wager, part of it, or nothing). False if they can't
     // afford it.
     holdBet: (server, userId, cents) => atomic(() => {
-      if (s.takeCents.run(cents, server, userId, cents).changes === 0) return false;
+      if (!takeCents(server, userId, cents)) return false;
       s.holdBet.run(server, userId, cents);
       return true;
     }),
@@ -456,7 +507,7 @@ export function openDb(path) {
     // same transaction as the payout.
     settleBet: (server, userId, payout, outcome) => atomic(() => {
       s.dropBet.run(server, userId);
-      if (payout > 0) s.addCents.run(server, userId, payout);
+      if (payout > 0) addCents(server, userId, payout);
       if (!outcome) return; // a refund, not a finished bet
       const { game, result, wager } = outcome;
       const profit = Math.max(0, payout - wager);
@@ -478,14 +529,14 @@ export function openDb(path) {
     // Pays `cost` and puts a fresh tool in that slot (replacing the old one,
     // which was traded in). False, and nothing changes, if they can't afford it.
     buyTool: (server, userId, kind, item, cost) => atomic(() => {
-      if (cost > 0 && s.takeCents.run(cost, server, userId, cost).changes === 0) return false;
+      if (cost > 0 && !takeCents(server, userId, cost)) return false;
       s.setTool.run(server, userId, kind, item);
       return true;
     }),
     // A gun, as buyTool; the old gun's ammo (which won't fit the new one)
     // goes with the trade-in.
     buyGun: (server, userId, item, cost) => atomic(() => {
-      if (cost > 0 && s.takeCents.run(cost, server, userId, cost).changes === 0) return false;
+      if (cost > 0 && !takeCents(server, userId, cost)) return false;
       s.setTool.run(server, userId, 'gun', item);
       s.dropAmmo.run(server, userId);
       return true;
@@ -494,7 +545,7 @@ export function openDb(path) {
     ammo: (server, userId) => new Map(s.ammo.all(server, userId).map((r) => [r.ammo, r.rounds])),
     // Pays for a box of ammo. False, and nothing changes, if they can't afford it.
     buyAmmo: (server, userId, ammo, rounds, cost) => atomic(() => {
-      if (cost > 0 && s.takeCents.run(cost, server, userId, cost).changes === 0) return false;
+      if (cost > 0 && !takeCents(server, userId, cost)) return false;
       s.addAmmo.run(server, userId, ammo, rounds);
       return true;
     }),
@@ -517,7 +568,7 @@ export function openDb(path) {
       (on ? s.huntSettingOn : s.huntSettingOff).run(server, userId, setting).changes > 0,
     // Pays for a license. False, and nothing changes, if they can't afford it.
     buyLicense: (server, userId, license, cost) => atomic(() => {
-      if (cost > 0 && s.takeCents.run(cost, server, userId, cost).changes === 0) return false;
+      if (cost > 0 && !takeCents(server, userId, cost)) return false;
       s.addLicense.run(server, userId, license);
       return true;
     }),
@@ -532,7 +583,7 @@ export function openDb(path) {
       s.setCommandCount.run(server, userId, total, day, today + 1);
       const reward = rewardFor(total);
       if (reward > 0) {
-        s.addCents.run(server, userId, reward);
+        addCents(server, userId, reward);
         s.earn.run(server, userId, 'milestones', reward);
       }
       return { total, reward };
@@ -570,25 +621,25 @@ export function openDb(path) {
     }),
     claimPromoCash: (server, userId, promo, cents) => atomic(() => {
       if (s.claimPromo.run(server, userId, promo).changes === 0) return false;
-      s.addCents.run(server, userId, cents);
+      addCents(server, userId, cents);
       return true;
     }),
     // An event's gift (events.js) is claimed once like a promo: its cash
     // (earned as promos), a charm and a trophy. False if already claimed.
     claimEvent: (server, userId, event, cents, charm, charges, trophy) => atomic(() => {
       if (s.claimPromo.run(server, userId, event).changes === 0) return false;
-      s.addCents.run(server, userId, cents);
+      addCents(server, userId, cents);
       s.earn.run(server, userId, 'promos', cents);
       s.addCharm.run(server, userId, charm, charges);
       s.addTrophy.run(server, userId, trophy);
       return true;
     }),
-    addCents: (server, userId, cents) => s.addCents.run(server, userId, cents),
+    addCents: (server, userId, cents) => atomic(() => addCents(server, userId, cents)),
     // Takes up to `cents`, never below $0 (nobody goes into debt). Returns
     // how much was actually taken.
     takeUpTo: (server, userId, cents) => atomic(() => {
       const taken = Math.min(cents, s.cents.get(server, userId)?.cents ?? 0);
-      if (taken > 0) s.takeCents.run(taken, server, userId, taken);
+      if (taken > 0) takeCents(server, userId, taken);
       return taken;
     }),
     // Every wallet, held item and tool on one server, for rankings.
@@ -599,13 +650,13 @@ export function openDb(path) {
     daily: (server, userId) => s.daily.get(server, userId) ?? null,
     claimDaily: (server, userId, at, streak, cents) => atomic(() => {
       s.setDaily.run(server, userId, at, streak);
-      s.addCents.run(server, userId, cents);
+      addCents(server, userId, cents);
     }),
     // Wins in a row at ?lottery; a win pays and extends it, a loss ends it.
     lotteryStreak: (server, userId) => s.lotteryStreak.get(server, userId)?.streak ?? 0,
     lotteryWin: (server, userId, streak, cents) => atomic(() => {
       s.setLotteryStreak.run(server, userId, streak);
-      s.addCents.run(server, userId, cents);
+      addCents(server, userId, cents);
     }),
     lotteryLoss: (server, userId) => s.setLotteryStreak.run(server, userId, 0),
     addItem: (server, userId, item, qty = 1) => s.backpack.add.run(server, userId, item, qty),
@@ -636,7 +687,7 @@ export function openDb(path) {
     // Pays for a paid spin and records it. False, and nothing changes, if
     // they can't afford it.
     buyWheelSpin: (server, userId, cost, since, freeUsed, paid) => atomic(() => {
-      if (s.takeCents.run(cost, server, userId, cost).changes === 0) return false;
+      if (!takeCents(server, userId, cost)) return false;
       s.setWheelSpins.run(server, userId, since, freeUsed, paid);
       return true;
     }),
@@ -645,7 +696,7 @@ export function openDb(path) {
     // Pays for a recovery item and applies it. False, and nothing changes,
     // if they can't afford it.
     buyBoost: (server, userId, cost, points, since, at) => atomic(() => {
-      if (cost > 0 && s.takeCents.run(cost, server, userId, cost).changes === 0) return false;
+      if (cost > 0 && !takeCents(server, userId, cost)) return false;
       s.boost.run(server, userId, points, since, at);
       return true;
     }),
@@ -661,7 +712,7 @@ export function openDb(path) {
       for (const { item, qty } of lots) {
         if (s[place].take.run(qty, server, userId, item, qty).changes === 0) return false;
       }
-      s.addCents.run(server, userId, cents);
+      addCents(server, userId, cents);
       return true;
     }),
     // Moves each { item, qty } between the Backpack and the safe. False (and
@@ -682,7 +733,7 @@ export function openDb(path) {
     // goes into debt). Returns { cash, taken: [{ item, qty }], change, forgiven }.
     payBill: (server, userId, bill, takeable) => atomic(() => {
       const cash = Math.min(bill, s.cents.get(server, userId)?.cents ?? 0);
-      if (cash > 0) s.takeCents.run(cash, server, userId, cash);
+      if (cash > 0) takeCents(server, userId, cash);
       let owed = bill - cash;
       const taken = [];
       for (const place of ['backpack', 'safe']) {
@@ -699,7 +750,7 @@ export function openDb(path) {
         }
       }
       const change = Math.max(0, -owed);
-      if (change > 0) s.addCents.run(server, userId, change);
+      if (change > 0) addCents(server, userId, change);
       return { cash, taken, change, forgiven: Math.max(0, owed) };
     }),
 
@@ -780,7 +831,7 @@ export function openDb(path) {
     crew: (server, userId) => s.crew.all(server, userId),
     // Pays `cost` and hires them. False, and nothing changes, if they can't afford it.
     hire: (server, userId, job, name, cost) => atomic(() => {
-      if (cost > 0 && s.takeCents.run(cost, server, userId, cost).changes === 0) return false;
+      if (cost > 0 && !takeCents(server, userId, cost)) return false;
       s.hire.run(server, userId, job, name);
       return true;
     }),
@@ -811,7 +862,7 @@ export function openDb(path) {
     // what they're owed, while the payroll and their overtime keep running
     // until payday. False, and nothing changes, if they can't afford it.
     payCrewEarly: (server, userId, cost) => atomic(() => {
-      if (s.takeCents.run(cost, server, userId, cost).changes === 0) return false;
+      if (!takeCents(server, userId, cost)) return false;
       s.paidWages.run(server, userId);
       return true;
     }),
@@ -829,6 +880,24 @@ export function openDb(path) {
     profileOf: (server, userId) => [server, userId],
     // [[userId, payout], ...]: see settleHeld.
     settleBets: (server, payouts) => settleHeld(payouts.map(([userId, cents]) => [[server, userId], cents])),
+
+    // The command log (?logs), kept forever: every real command someone
+    // typed, with its `status` ('ran', 'denied', 'cooldown' or 'error').
+    // Returns the row's id.
+    logCommand: (server, userId, { name, command, text, channelId, status }) =>
+      Number(s.logCommand.run(server, userId, name, command, text, channelId, status, Date.now()).lastInsertRowid),
+    commandFailed: (id) => s.commandFailed.run(id),
+    // Page `page` of someone's log (see paged), only the rows whose text
+    // contains `query` unless it's ''.
+    commandLog: (server, userId, query, page, per) => paged(s.loggedCount.get(server, userId, query).n, page, per,
+      (limit, offset) => s.commandLog.all(server, userId, query, limit, offset)),
+    // Everyone in a server's log as { user_id, name }, with the name they
+    // last used there, or just one person's (null if they're not in it).
+    loggedPeople: (server) => s.loggedPeople.all(server),
+    loggedName: (server, userId) => s.loggedName.get(server, userId)?.name ?? null,
+    // Page `page` of someone's wallet changes (?transactions; see paged).
+    transactions: (server, userId, page, per) => paged(s.transactionCount.get(server, userId).n, page, per,
+      (limit, offset) => s.transactions.all(server, userId, limit, offset)),
 
     close: () => db.close(),
   };
