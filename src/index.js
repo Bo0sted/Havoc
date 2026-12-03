@@ -10,7 +10,6 @@ import commands from './commands/index.js';
 import { warmUp } from './wheel-gif.js';
 import { createReminders } from './reminders.js';
 import { createEmbeds } from './embeds.js';
-import * as snipes from './snipes.js';
 
 const PREFIX = process.env.PREFIX || 'h!';
 const DB_PATH = process.env.DB_PATH || new URL('../havoc.db', import.meta.url).pathname;
@@ -61,10 +60,6 @@ for (const server of servers) {
   server.client.on('warn', log(console.warn));
   server.client.on('error', (err) => console.error(`[${server.name}] ${err.message}`));
   server.client.on('message', (event) => router.handle(server, event));
-  // Every message is kept in memory for ?snipe until it's deleted (src/snipes.js).
-  server.client.on('message', (event) => snipes.keep(server, event));
-  server.client.on('text-edited', (event) => snipes.edited(server, event));
-  server.client.on('deleted', (event) => snipes.deleted(server, event));
   server.client.on('interaction', (event) => router.interact(server, event));
   server.client.on('interaction', (event) => reminders.clicked(server, event).catch((err) => console.error(`[${server.name}] Snoozing by button failed:`, err)));
   // Reminders that came due while this server was out of reach go off once

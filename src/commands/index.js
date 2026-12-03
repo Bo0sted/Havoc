@@ -27,7 +27,6 @@ import top from './top.js';
 import bet from './bet.js';
 import mp from './mp.js';
 import blowup from './blowup.js';
-import snipe from './snipe.js';
 import id from './id.js';
 import cooldown from './cooldown.js';
 import botchannel from './botchannel.js';
@@ -48,4 +47,4 @@ import logs from './logs.js';
 import link from './link.js';
 import embeds from './embeds.js';
 
-export default [help, cat, dog, fox, duck, funfact, reddit, dadjoke, advice, pokemon, fish, mine, hunt, crew, daily, wheel, lottery, hangman, money, charm, value, transactions, sell, safe, give, shop, top, gdp, bet, mp, blowup, snipe, id, remind, snooze, cooldown, botchannel, nsfw, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, logs, embeds, link];
+export default [help, cat, dog, fox, duck, funfact, reddit, dadjoke, advice, pokemon, fish, mine, hunt, crew, daily, wheel, lottery, hangman, money, charm, value, transactions, sell, safe, give, shop, top, gdp, bet, mp, blowup, id, remind, snooze, cooldown, botchannel, nsfw, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, logs, embeds, link];
