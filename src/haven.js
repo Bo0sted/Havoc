@@ -159,7 +159,13 @@ export class HavenClient extends EventEmitter {
       this.incoming(channelCode, message, threadId);
     });
 
-    this.socket.on('message-edited', (e) => this.emit('edited', e?.messageId, e));
+    this.socket.on('message-edited', async (e) => {
+      this.emit('edited', e?.messageId);
+      // The new text for ?snipe, opened first in a DM like a new message.
+      const dm = this.dmChannels.get(e?.channelCode);
+      const content = dm ? await this.encryption.open(dm, { id: e.messageId, user_id: e.userId, content: e.content }).catch(() => null) : e?.content;
+      if (typeof content === 'string') this.emit('text-edited', { ...e, content });
+    });
     this.socket.on('message-deleted', (e) => { if (e?.messageId) this.emit('deleted', e); });
     this.socket.on('status-updated', (s) => this.emit('status', s));
     // A click on one of Havoc's buttons or a pick from its dropdowns.

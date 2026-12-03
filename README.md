@@ -15,7 +15,7 @@ any number of servers at once and answers messages that start with a prefix
 | `?safe` | move things between your Backpack and your safe, or sell from the safe | 5sec |
 | `?give <user> <amount>` / `?give <user> <item> [amount\|all]` (also `?zelle`) | give someone cash, or items from your Backpack; they get a ping | 5sec |
 | `?blowup [@user]` | "explodes" a picture: the first attached image, else the named user's, else yours | 15sec |
-| `?snipe [user]` | the last deleted message in this channel, or that person's, with its pictures and videos (up to 50 MB); whoever was sniped can reply `?snipe delete` to take it down. Kept in memory only, so a restart forgets them | 5sec |
+| `?snipe [user]` | the last deleted message where it's typed (a channel, a thread, or a DM or group DM), or that person's, with its pictures and videos (up to 50 MB); whoever was sniped can reply `?snipe delete` to take it down. Kept in memory only and forgotten once sniped, and a restart forgets them all | 5sec |
 | `?id [@user]` | a Haven user id | 1hr |
 | `?cooldown` | **admin**: list cooldowns, `?cooldown <command> <X><sec\|min\|hr>` to override one on this server, `?cooldown reset <command>` to remove it | none |
 | `?remote [server]` | **admin**: run your commands as if on another server (replies still come here); alone, turns it off | none |

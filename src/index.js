@@ -63,7 +63,7 @@ for (const server of servers) {
   server.client.on('message', (event) => router.handle(server, event));
   // Every message is kept in memory for ?snipe until it's deleted (src/snipes.js).
   server.client.on('message', (event) => snipes.keep(server, event));
-  server.client.on('edited', (id, event) => snipes.edited(server, event));
+  server.client.on('text-edited', (event) => snipes.edited(server, event));
   server.client.on('deleted', (event) => snipes.deleted(server, event));
   server.client.on('interaction', (event) => router.interact(server, event));
   server.client.on('interaction', (event) => reminders.clicked(server, event).catch((err) => console.error(`[${server.name}] Snoozing by button failed:`, err)));
