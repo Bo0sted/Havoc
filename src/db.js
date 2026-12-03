@@ -372,7 +372,7 @@ export function openDb(path) {
     reliefOff: q('DELETE FROM overtime_relief WHERE server = ? AND user_id = ?'),
     dropPayroll: q('DELETE FROM payroll WHERE server = ? AND user_id = ?'),
     link: q('SELECT * FROM links WHERE server = ? AND user_id = ?'),
-    linkOf: q('SELECT * FROM links WHERE (server = ?1 AND user_id = ?2) OR (to_server = ?1 AND to_user = ?2)'),
+    linkedTo: q('SELECT * FROM links WHERE to_server = ? AND to_user = ? ORDER BY rowid'),
     links: q('SELECT * FROM links ORDER BY rowid'),
     setLink: q('INSERT INTO links (server, user_id, to_server, to_user) VALUES (?, ?, ?, ?)'),
     unlink: q('DELETE FROM links WHERE server = ? AND user_id = ?'),
@@ -870,11 +870,15 @@ export function openDb(path) {
       return true;
     }),
 
-    // ?link: someone's profile on one server used in place of theirs on
-    // another, as { server, user_id, to_server, to_user }. Their own rows
-    // stay as they are, and come back when the link is removed. A profile is
-    // in one link at most, on either side; linkOf finds it.
-    linkOf: (server, userId) => s.linkOf.get(server, userId) ?? null,
+    // ?link: a linked profile uses its source profile (on another server)
+    // in place of its own, as { server, user_id, to_server, to_user }. Its own
+    // rows stay as they are, and come back when the link is removed. A source
+    // can have many linked profiles, a linked profile has one source, and a
+    // linked profile can't be a source.
+    // A linked profile's link to its source, or null.
+    linkOf: (server, userId) => s.link.get(server, userId) ?? null,
+    // A source's links to its linked profiles, oldest first.
+    linkedTo: (server, userId) => s.linkedTo.all(server, userId),
     links: () => s.links.all(),
     link: (server, userId, toServer, toUser) => s.setLink.run(server, userId, toServer, toUser),
     // True when there was a link to remove.

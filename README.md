@@ -18,7 +18,7 @@ any number of servers at once and answers messages that start with a prefix
 | `?id [@user]` | a Haven user id | 1hr |
 | `?cooldown` | **admin**: list cooldowns, `?cooldown <command> <X><sec\|min\|hr>` to override one on this server, `?cooldown reset <command>` to remove it | none |
 | `?remote [server]` | **admin**: run your commands as if on another server (replies still come here); alone, turns it off | none |
-| `?link <server>:<id> <server>:<id>` | **admin**: the first profile uses the second one's money, stuff and progress everywhere, `?gdp` and `?top` included (its own is kept for when the link goes; a profile can be in one link); `?link list`, `?link remove <server>:<id>` | none |
+| `?link <server>:<id> <server>:<id>` | **admin**: the first profile is linked to the second, its source, and uses the source's money, stuff and progress everywhere, `?gdp` and `?top` included (its own is kept for when the link goes; a source can have many linked profiles, but a linked profile has one source and can't be a source); `?link list`, `?link remove <server>:<id>` | none |
 
 How it behaves:
 - Answers only in server channels (never DMs), in forum topics and threads

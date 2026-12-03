@@ -7,8 +7,8 @@ export async function findTarget(findMember, args) {
   return { query, member };
 }
 
-// "Community:Sam ➡️ Personal:Sam" for a ?link (db.linkOf): the profile
-// synced from, then the one it stands in for, by server and display name.
+// "Community:Sam ➡️ Personal:Sam" for a ?link (db.linkOf): the source,
+// then the linked profile, by server and display name.
 export async function linkLine(servers, link) {
   const side = async (key, id) => {
     const server = servers.find((s) => s.key === key);

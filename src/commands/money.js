@@ -1,4 +1,4 @@
-import { findTarget, linkLine } from '../members.js';
+import { findTarget } from '../members.js';
 import { formatMoney } from '../items.js';
 import { KINDS, toolById, licenseById, wear, breakable } from '../tools.js';
 import { energyOf, waitFor } from '../energy.js';
@@ -33,8 +33,13 @@ export default {
       who = member;
     }
     if (!who) return notHere();
-    const link = db.linkOf(server.key, who.id);
-    const header = link ? `🔗 Syncing profile data ${await linkLine(servers, link)}\n` : '';
+    // ?link: the source this profile's data comes from, or the servers of
+    // the profiles linked to it.
+    const names = (keys) => [...new Set(keys)].map((key) => servers.find((s) => s.key === key)?.name ?? key).join(', ');
+    const source = db.linkOf(server.key, who.id);
+    const linked = db.linkedTo(server.key, who.id);
+    const header = source ? `🔗 Syncing profile data from ${names([source.to_server])}\n`
+      : linked.length ? `🔗 Syncing profile data to ${names(linked.map((l) => l.server))}\n` : '';
     // An embed under their picture and name (src/byline.js), or as text when
     // it's too long for one, starting with whose it is when it isn't yours.
     const show = async (text) => {
