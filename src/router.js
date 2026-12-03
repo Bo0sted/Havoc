@@ -129,6 +129,8 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
         // The person running it, or null while remote: their id on this
         // server means someone else (or no one) on the other one.
         user: remote ? null : { id: userId, name: message.username, avatar: message.avatar },
+        // The id of the message this one is a reply to, or null.
+        replyTo: message.reply_to ?? null,
         findMember: (name) => server.client.findMember(name, remote ? undefined : channelCode),
         isGuest: (id) => server.client.isGuest(id, remote ? undefined : channelCode),
         // Resolves with this person's next message here that `accepts`
