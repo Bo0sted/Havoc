@@ -14,6 +14,12 @@ const SEND_WINDOW = 10_250;
 // A failure whose reason is fine to show in chat.
 const refusal = (reason) => Object.assign(new Error(reason), { reason });
 
+// A message's text without zero-width spaces. Haven puts one after the @ of
+// @everyone, @here and any @Role (role names match whatever the case, so
+// "@admin" counts when there's an Admin role) from senders who may not ping
+// everyone, so its echo of Havoc's own message can differ from what was sent.
+const unzw = (text) => String(text ?? '').replace(/\u200B/g, '');
+
 // The colour someone's name shows in, as a number: their member list role's
 // (Haven puts the role they picked for their name there), the first colour
 // of a gradient. Null without a coloured role.
@@ -263,14 +269,15 @@ export class HavenClient extends EventEmitter {
 
   // sendForEdit for any fields post takes, such as embeds with no text.
   postForEdit(channelCode, fields, opts) {
-    const content = fields.content ?? '';
+    const content = unzw(fields.content);
     return new Promise((resolve) => {
       let timer;
       const done = (id) => { clearTimeout(timer); this.off('own-message', onOwn); resolve(id); };
       // Matched by what it replies to as well, so two identical messages
-      // (two people playing at once) never get mixed up.
+      // (two people playing at once) never get mixed up. Zero-width spaces
+      // don't count (see unzw).
       const onOwn = ({ channelCode: code, message: m }) => {
-        if (code === channelCode && (m.content ?? '') === content && (!opts?.replyTo || m.reply_to === opts.replyTo)) done(m.id);
+        if (code === channelCode && unzw(m.content) === content && (!opts?.replyTo || m.reply_to === opts.replyTo)) done(m.id);
       };
       this.on('own-message', onOwn);
       // The wait starts once it has actually gone out, not while it's queued.
