@@ -2,9 +2,9 @@ import { formatMoney } from '../items.js';
 import { gained } from '../colors.js';
 
 const DAY = 86_400_000;
-const BASE = 10_000; // $100 on day one...
-const BONUS = 2_500; // ...plus $25 for each day of the streak after that,
-const MAX_STREAK_BONUS = 7; // up to day 7 ($250)
+const BASE = 100_000; // $1,000 on day one...
+const BONUS = 25_000; // ...plus $250 for each day of the streak after that,
+const MAX_STREAK_BONUS = 7; // up to day 7 ($2,500)
 const pays = (streak) => BASE + BONUS * (Math.min(streak, MAX_STREAK_BONUS) - 1);
 
 // Haven timestamps, shown in each reader's own time zone:

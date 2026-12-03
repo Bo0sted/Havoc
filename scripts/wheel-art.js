@@ -5,7 +5,7 @@
 // server it runs on needs no fonts.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import sharp from 'sharp';
-import { WHEELS, artFingerprint } from '../src/wheel.js';
+import { WHEELS, TRIM, artFingerprint } from '../src/wheel.js';
 import { ART_SIZE, ART_RADIUS } from '../src/wheel-gif.js';
 
 const OUT = new URL('../assets/wheel/', import.meta.url);
@@ -17,6 +17,9 @@ const at = (deg, r) => {
   const a = (deg * Math.PI) / 180;
   return [C + r * Math.sin(a), C - r * Math.cos(a)];
 };
+
+// `hex` mixed with black by `t` (0 to 1).
+const darker = (hex, t) => `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - t)).toString(16).padStart(2, '0')).join('')}`;
 
 const text = (markup) => sharp({ text: { text: markup, rgba: true, dpi: 72 } }).png().toBuffer();
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -55,14 +58,25 @@ async function spoke(slice) {
 
 async function draw(name, slices) {
   const step = 360 / slices.length;
+  const { rim, lines: [line, opacity] } = TRIM[name];
+  const edge = `stroke="${line}" stroke-opacity="${opacity}" stroke-width="1.5"`;
+  // Each slice, with a darker band of its colour along the rim.
+  const band = R - 13;
   const wedges = slices.map((s, i) => {
     const [x0, y0] = at(i * step, R);
     const [x1, y1] = at((i + 1) * step, R);
-    return `<path d="M${C} ${C} L${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1} Z" fill="${s.color}" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.5"/>`;
+    const [x2, y2] = at((i + 1) * step, band);
+    const [x3, y3] = at(i * step, band);
+    return `<path d="M${C} ${C} L${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1} Z" fill="${s.color}" ${edge}/>`
+      + `<path d="M${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1} L${x2} ${y2} A${band} ${band} 0 0 0 ${x3} ${y3} Z" fill="${darker(s.color, 0.3)}" ${edge}/>`;
   }).join('');
-  const pegs = slices.map((_, i) => { const [x, y] = at(i * step, R - 4); return `<circle cx="${x}" cy="${y}" r="3" fill="#fde68a"/>`; }).join('');
-  const rim = name === 'paid' ? '#facc15' : '#e5e7eb';
+  // Pegs lit up like bulbs.
+  const pegs = slices.map((_, i) => {
+    const [x, y] = at(i * step, R - 4);
+    return `<circle cx="${x}" cy="${y}" r="6.5" fill="#fde68a" opacity="0.6" filter="url(#bulb)"/><circle cx="${x}" cy="${y}" r="3.2" fill="#fffbeb"/>`;
+  }).join('');
   const base = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${ART_SIZE}" height="${ART_SIZE}">
+    <defs><filter id="bulb" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2"/></filter></defs>
     ${wedges}<circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="${rim}" stroke-width="5"/>${pegs}</svg>`);
 
   const spokes = await Promise.all(slices.map(async (s, i) => {

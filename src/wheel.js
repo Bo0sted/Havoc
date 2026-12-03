@@ -6,14 +6,21 @@
 // Money is in cents.
 import { createHash } from 'node:crypto';
 
+// Jewel tones (owner's pick).
 const C = {
-  cash: '#ca8a04', good: '#16a34a', lucky: '#0d9488', misfortune: '#7c3aed', bad: '#dc2626', swing: '#2563eb',
+  cash: '#e0a106', good: '#00a36c', lucky: '#0e9fa8', misfortune: '#8b3dff', bad: '#e0174f', swing: '#1d6ff2',
   // The paid wheel is darker, with a gold jackpot.
-  paidCash: '#a16207', paidGood: '#166534', paidLucky: '#115e59', paidMisfortune: '#4c1d95', paidBad: '#7f1d1d',
-  paidSwing: '#1e3a8a', jackpot: '#eab308',
+  paidCash: '#b07d09', paidGood: '#0a7350', paidLucky: '#0b6874', paidMisfortune: '#5b1aa6', paidBad: '#931236',
+  paidSwing: '#1a46a8', jackpot: '#ffc21a',
 };
 
-const MIN = 60_000;
+// Each wheel's trim: its rim, the lines between slices ([colour, opacity])
+// and the glow around it in the GIF (owner's pick: a colour of its own each).
+export const TRIM = {
+  free: { rim: '#e5e7eb', lines: ['#ffffff', 0.55], glow: '#7dd3fc' },
+  paid: { rim: '#facc15', lines: ['#facc15', 0.75], glow: '#facc15' },
+  bet: { rim: '#e5e7eb', lines: ['#ffffff', 0.55], glow: '#c084fc' },
+};
 
 export const WHEELS = {
   // Two free spins a day: mild, and pays a little on average.
@@ -27,7 +34,7 @@ export const WHEELS = {
     { emoji: '🐍', label: 'SNAKE', color: C.bad, kind: 'snake', scale: 0.25 },
     { emoji: '🍀', label: 'STRONG', color: C.lucky, kind: 'charm', type: 'lucky', severity: 'strong' },
     { emoji: '💵', label: '$2,500', color: C.cash, kind: 'cash', cents: 250_000 },
-    { emoji: '🚔', label: 'JAIL', color: C.bad, kind: 'jail', ms: 10 * MIN },
+    { emoji: '👛', label: 'WALLET', color: C.bad, kind: 'wallet', rate: 0.05, max: 250_000 },
     { emoji: '🃏', label: 'WILD', color: C.swing, kind: 'wild', options: [
       { kind: 'cash', cents: 2_500_000, name: 'the $25,000 jackpot' },
       { kind: 'irs', rate: 0.10, max: 500_000, name: 'an IRS audit' },
@@ -43,9 +50,10 @@ export const WHEELS = {
     { emoji: '💀', label: 'STRONG', color: C.misfortune, kind: 'charm', type: 'misfortune', severity: 'strong' },
     { emoji: '🎟️', label: 'COUPON', color: C.lucky, kind: 'charm', type: 'lucky', severity: 'strong', charm: 'coupon' },
   ],
-  // Paid spins: high risk, high reward. The first one each day gives back
-  // about what it costs (a bit more for someone who wants something from the
-  // shop, with the Golden Coupon); the doubling price makes the rest lose.
+  // Paid spins: high risk, high reward. The first one each day gives back a
+  // little more than it costs on average (about what a free spin pays), rich
+  // or poor, since the IRS and hospital bills are capped; the price going up
+  // by half each time makes the rest lose.
   paid: [
     { emoji: '🎰', label: '$100,000', color: C.jackpot, kind: 'cash', cents: 10_000_000 },
     { emoji: '💰', label: '$12,500', color: C.paidCash, kind: 'cash', cents: 1_250_000 },
@@ -53,7 +61,7 @@ export const WHEELS = {
     { emoji: '💰', label: '$12,500', color: C.paidCash, kind: 'cash', cents: 1_250_000 },
     { emoji: '💀', label: 'STRONG', color: C.paidMisfortune, kind: 'charm', type: 'misfortune', severity: 'strong' },
     { emoji: '🏆', label: '2 LEGENDARIES', color: C.paidGood, kind: 'items', tier: 'legendary', count: 2 },
-    { emoji: '🧾', label: 'IRS', color: C.paidBad, kind: 'irs', rate: 0.25, max: 6_250_000 },
+    { emoji: '🧾', label: 'IRS', color: C.paidBad, kind: 'irs', rate: 0.25, max: 2_500_000 },
     { emoji: '🍀', label: 'INSANE', color: C.paidLucky, kind: 'charm', type: 'lucky', severity: 'insane' },
     { emoji: '🦹', label: 'ROBBED', color: C.paidBad, kind: 'robbed' },
     { emoji: '🤑', label: '$25,000', color: C.paidCash, kind: 'cash', cents: 2_500_000 },
@@ -80,7 +88,7 @@ export const WHEELS = {
     emoji: x === 4 ? '🎰' : null,
     label: `${x}×`,
     size: 22, // a bigger label: the number is all there is
-    color: { 0: '#374151', 0.5: '#b45309', 1: '#2563eb', 1.5: '#16a34a', 4: '#eab308' }[x],
+    color: { 0: '#2a2f3d', 0.5: '#cc5a14', 1: '#1d6ff2', 1.5: '#00a36c', 4: '#ffc21a' }[x],
     kind: 'multiplier',
     times: x,
   })),

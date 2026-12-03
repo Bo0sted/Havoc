@@ -7,8 +7,7 @@
 //      finish it first; otherwise the command is taken up, which ends their
 //      temporary embeds on that server (src/embeds.js), even if it's refused
 //   4. ?remote: an admin's commands use another server's data (replies stay here)
-//   5. economy commands refuse guests once, then ignore them for 12 hours,
-//      and refuse anyone in ?wheel jail (except jailFree ones like ?stats)
+//   5. economy commands refuse guests once, then ignore them for 12 hours
 //   6. cooldowns (admins skip them), then the API's own limit (nobody skips it)
 //   7. payday, if it's due (crew.js), and an event's gift the first time
 //      someone uses one while it's on (events.js), then the command runs;
@@ -97,11 +96,6 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
     let ran = null;
     try {
       if (cmd.economy && !isAdmin && (await refuseGuest(home, userId, channelCode, out))) return log('denied');
-      const jailed = cmd.economy && !cmd.jailFree ? data.jailedUntil(server.key, userId) - Date.now() : 0;
-      if (jailed > 0) {
-        log('denied');
-        return await out.reply(`🚔 You're in jail for another ${formatWait(jailed)}. Only \`${prefix}stats\` works until then.`);
-      }
       if (!isAdmin) {
         // A subcommand can have a cooldown of its own (e.g. ?bet record).
         const timed = cmd.cooldownFor?.(args) ?? cmd;

@@ -37,7 +37,6 @@ export default {
   description: 'every change to your cash, newest first: how much, what it was for and the balance after; or someone else\'s',
   cooldown: 5_000,
   economy: true,
-  jailFree: true,
   // A temporary embed that only answers whoever asked (src/embeds.js).
   async run({ prefix, args, user, home, server, channel, db, findMember, reply, replyParts, notHere }) {
     let who = user;

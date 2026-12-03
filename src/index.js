@@ -44,11 +44,10 @@ setInterval(() => embeds.sweep().catch((err) => console.error('[embeds] Sweep fa
 // Draws any wheel GIFs that aren't drawn yet, in the background (once; they're kept).
 warmUp(db).catch((err) => console.error('[wheel] Warm-up failed:', err));
 
-// Expired guest blocks, jail terms, stale cooldowns and reminders too old to
-// snooze (their buttons greyed out first) are cleared out hourly.
+// Expired guest blocks, stale cooldowns and reminders too old to snooze
+// (their buttons greyed out first) are cleared out hourly.
 setInterval(() => {
   db.purgeGuestBlocks();
-  db.purgeJail();
   reminders.expire().catch((err) => console.error('[reminders] Expiring failed:', err));
   cooldowns.prune();
 }, 3_600_000).unref();

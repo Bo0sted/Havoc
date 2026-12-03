@@ -14,7 +14,7 @@ import { randomInt, createHash } from 'node:crypto';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import sharp from 'sharp';
 import gifenc from 'gifenc';
-import { WHEELS, artFingerprint } from './wheel.js';
+import { WHEELS, TRIM, artFingerprint } from './wheel.js';
 
 const { GIFEncoder, quantize, applyPalette } = gifenc;
 
@@ -52,15 +52,25 @@ function frameTimes(total) {
   return times;
 }
 
-// The pointer (on the right, pointing in) and the hub, drawn once at SIZE.
-async function overlay() {
+// What stays still over a wheel: the glow around it and behind the pointer
+// (in the wheel's TRIM colour), the pointer (on the right, pointing in) and
+// the hub, at SIZE.
+function overlaySvg(name) {
   const c = ART_SIZE / 2;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${ART_SIZE} ${ART_SIZE}">
-    <polygon points="${ART_SIZE - 2},${c - 15} ${ART_SIZE - 2},${c + 15} ${ART_SIZE - 32},${c}" fill="#f8fafc" stroke="#111827" stroke-width="3" stroke-linejoin="round"/>
+  const { glow } = TRIM[name];
+  const pointer = `points="${ART_SIZE - 2},${c - 15} ${ART_SIZE - 2},${c + 15} ${ART_SIZE - 32},${c}"`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${ART_SIZE} ${ART_SIZE}">
+    <defs>
+      <filter id="halo" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>
+      <mask id="outside"><rect width="${ART_SIZE}" height="${ART_SIZE}" fill="#fff"/><circle cx="${c}" cy="${c}" r="${ART_RADIUS + 2}" fill="#000"/></mask>
+    </defs>
+    <g mask="url(#outside)"><circle cx="${c}" cy="${c}" r="${ART_RADIUS + 3}" fill="none" stroke="${glow}" stroke-width="10" opacity="0.85" filter="url(#halo)"/></g>
+    <polygon ${pointer} fill="${glow}" opacity="0.9" filter="url(#halo)"/>
+    <polygon ${pointer} fill="#f8fafc" stroke="#111827" stroke-width="3" stroke-linejoin="round"/>
     <circle cx="${c}" cy="${c}" r="24" fill="#111827" stroke="#facc15" stroke-width="4"/>
     <circle cx="${c}" cy="${c}" r="8" fill="#facc15"/></svg>`;
-  return sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer();
 }
+const overlay = (name) => sharp(Buffer.from(overlaySvg(name))).ensureAlpha().raw().toBuffer();
 
 // Whether a wheel's art was drawn from the slices it has now.
 const artMatches = (name) =>
@@ -74,7 +84,7 @@ async function art(name) {
     throw new Error(`assets/wheel/${name}.png doesn't match the ${name} wheel's slices: run npm run wheel-art`);
   }
   const pixels = await sharp(readFileSync(new URL(`${name}.png`, ASSETS))).ensureAlpha().raw().toBuffer();
-  const result = { pixels, top: await overlay() };
+  const result = { pixels, top: await overlay(name) };
   loaded.set(name, result);
   return result;
 }
@@ -148,7 +158,8 @@ export async function render(name, index, variant) {
 // A GIF's name: the wheel, slice and variant, the wheel's fingerprint and
 // one of how spins are drawn, so a changed wheel (or a change to the drawing
 // below) never reuses an old picture: the warm-up deletes and redraws them.
-const LOOK = createHash('sha256').update(JSON.stringify([SIZE, COLORS, STEP, SPIN, HOLD, VARIANTS, BACKGROUND])).digest('hex').slice(0, 8);
+const LOOK = createHash('sha256').update(JSON.stringify([SIZE, COLORS, STEP, SPIN, HOLD, VARIANTS, BACKGROUND,
+  Object.keys(WHEELS).map(overlaySvg)])).digest('hex').slice(0, 8);
 const keyOf = (name, index, variant) => `${name}-${index}-${variant}-${artFingerprint(WHEELS[name])}-${LOOK}`;
 const fileOf = (key) => new URL(`${key}.gif`, CACHE);
 const ready = (key) => existsSync(fileOf(key));
@@ -260,5 +271,6 @@ if (!isMainThread && workerData?.name) {
 // How long after posting the result can be told without spoiling it: the
 // spin, plus time for players' apps to download the GIF before it starts
 // playing (only a first view downloads: a reposted GIF is the same file, so
-// it's usually cached). Owner's pick: 9 seconds in all.
-export const REVEAL = SPIN + 3_000;
+// it's usually cached). Owner's pick: 9 seconds in all, then 1.5 more for
+// the glowing wheels' bigger GIFs (about 40% bigger).
+export const REVEAL = SPIN + 4_500;

@@ -4,7 +4,7 @@ import { formatWait } from '../duration.js';
 import { matchAnswer } from '../answers.js';
 import { pick, backpackFull, foundLine, charmedCatch, charmedCost } from '../gather.js';
 import { drawCharm, kickedIn } from '../charms.js';
-import { hospitalize, billLine } from '../hospital.js';
+import { hospitalize, billLine, WHEEL_BRACKETS } from '../hospital.js';
 import { placeOf } from '../storage.js';
 import { partyFor, crewTrip } from '../crew.js';
 import { formatMoney } from '../items.js';
@@ -135,7 +135,12 @@ export default {
     if (!found.length) {
       lines = [`🔫 ${pick(mode.misses)}`];
     } else if (found[0].tier === 'hospital') {
-      const bill = hospitalize(db, server.key, user.id);
+      // Friday the 13th comes from ?wheel, so it bills like the wheel's own
+      // hospital (capped), not a hunt's, or it could cost a rich hunter far
+      // more than the paid wheel can ever pay out.
+      const bill = charm?.id === 'friday_the_13th'
+        ? hospitalize(db, server.key, user.id, 1, WHEEL_BRACKETS)
+        : hospitalize(db, server.key, user.id);
       track.lost('hunting', bill.bill - bill.forgiven);
       lines = [`🏥 ${pick(mode.hurt)} ${billLine(bill)}`];
     } else {

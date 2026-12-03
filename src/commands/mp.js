@@ -73,7 +73,6 @@ export default {
     if (member.id === user.id) return refuse("You can't duel yourself.");
     if (member.id === server.client.user?.id) return refuse("I'd rather referee.");
     if (await isGuest(member.id)) return refuse("Guest accounts can't duel.");
-    if (db.jailedUntil(server.key, member.id) > Date.now()) return refuse(`**${member.name}** is in jail.`);
     if (db.cents(server.key, member.id) < wager) return refuse(`**${member.name}** can't cover a ${formatMoney(wager)} wager.`);
 
     const mine = claimGame(server.key, user.id);

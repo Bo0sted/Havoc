@@ -11,13 +11,13 @@ import { gained, lost, green, red } from '../colors.js';
 import { formatWait } from '../duration.js';
 
 // Two free spins every 24 hours (counted from the first one), then paid
-// spins on a harsher wheel: $12,500, doubling with each one until the free
-// spins come back. Everything a spin does happens before the GIF is posted;
+// spins on a harsher wheel: $10,000, then 50% more for each one until the
+// free spins come back. Everything a spin does happens before the GIF is posted;
 // the result is told once the wheel has stopped.
 const DAY = 86_400_000;
 const FREE = 2;
-const PAID = 1_250_000; // $12,500, doubled for each paid spin already bought today
-const priceOf = (bought) => PAID * 2 ** bought;
+const PAID = 1_000_000; // $10,000, 50% more for each paid spin already bought today
+const priceOf = (bought) => Math.round(PAID * 1.5 ** bought);
 const stamp = (ms) => Math.ceil(ms / 1000);
 // Money lost to the wheel is collected like a hospital bill (cash, then
 // items, the rest forgiven), so keeping your cash low doesn't dodge it.
@@ -41,7 +41,7 @@ export default {
   description: 'the wheels: alone, what each one is and whether you can spin it; `free` and `paid` spin',
   cooldown: 5_000,
   economy: true,
-  async run({ cmd, prefix, args, isAdmin, user, server, db, cooldowns, commands, track, reply, replyImageOnce, notHere }) {
+  async run({ cmd, prefix, args, isAdmin, user, server, db, cooldowns, commands, track, reply, replyImageOnce, ping, notHere }) {
     const sub = args[0]?.toLowerCase();
     // Every slice and its chance: admins only (owner's call), and never
     // mentioned anywhere players see. Others are ignored, like any admin command.
@@ -55,7 +55,7 @@ export default {
     const release = claimGame(server.key, user.id);
     if (!release) return;
     try {
-      return await play({ paid, cmd, prefix, user, server, db, cooldowns, track, reply, replyImageOnce });
+      return await play({ paid, cmd, prefix, user, server, db, cooldowns, track, reply, replyImageOnce, ping });
     } finally {
       release();
     }
@@ -85,12 +85,12 @@ function menu({ prefix, isAdmin, user, server, db, cooldowns, commands }) {
     `\`${prefix}bet wheel <amount>\` · ${bet}`,
     '',
     "**Free wheel:** Two free spins every day, on the house. You could win cash, a rare item, a burst of energy or a lucky charm... or get bitten by a snake. Your spins come back 24 hours after you use the first one.",
-    '**Paid wheel:** Out of free spins and feeling lucky? This wheel is riskier, but the prizes are way bigger, like a $100,000 jackpot or two legendary items. Your first spin costs $12,500, and each one after that costs double, until your free spins come back.',
+    '**Paid wheel:** Out of free spins and feeling lucky? This wheel is riskier, but the prizes are way bigger, like a $100,000 jackpot or two legendary items. Your first spin costs $10,000, and each one after that costs 50% more, until your free spins come back.',
     '**Bet wheel:** Put some money on the line and let the wheel decide. You could lose it all or win up to 4 times your bet.',
   ].join('\n');
 }
 
-async function play({ paid, cmd, prefix, user, server, db, cooldowns, track, reply, replyImageOnce }) {
+async function play({ paid, cmd, prefix, user, server, db, cooldowns, track, reply, replyImageOnce, ping }) {
   const now = Date.now();
   const day = dayOf(db, server.key, user.id, now);
   const price = priceOf(day.paid);
@@ -131,9 +131,12 @@ async function play({ paid, cmd, prefix, user, server, db, cooldowns, track, rep
 
   // A spin, its result, and again while it keeps landing on "spin again".
   for (;;) {
-    const result = land(WHEELS[name][index], { server, user, db, track });
+    const result = await land(WHEELS[name][index], { server, user, db, track });
     await show(gif, replyImageOnce);
-    if (!result.again) return reply(`${result.text}${footer}`);
+    if (!result.again) {
+      await reply(`${result.text}${footer}`);
+      return result.ping && ping(...result.ping);
+    }
     await reply(`${result.text} Here it goes...`);
     index = randomInt(WHEELS[name].length);
     gif = await spinGif(name, index, waiting);
@@ -154,8 +157,8 @@ export async function show(gif, replyImageOnce) {
   await sleep(REVEAL);
 }
 
-// Does what a slice says: { text, again }.
-function land(slice, ctx) {
+// Does what a slice says: { text, again, ping } (ping: someone else to tell, as ping's arguments).
+async function land(slice, ctx) {
   const { server, user, db, track } = ctx;
   const cash = () => db.cents(server.key, user.id);
   const take = (cents) => { const taken = db.takeUpTo(server.key, user.id, cents); track.lost('wheel', taken); return taken; };
@@ -176,6 +179,19 @@ function land(slice, ctx) {
       const owed = Math.min(Math.round(cash() * slice.rate), slice.max);
       const taken = owed ? take(owed) : 0;
       return { text: taken ? `🧾 IRS audit! They took ${lost(taken)} (${Math.round(slice.rate * 100)}% of your cash, ${formatMoney(slice.max)} at most).` : '🧾 The IRS audited you and felt sorry for you. Lucky escape!' };
+    }
+    case 'wallet': {
+      const owed = Math.min(Math.round(cash() * slice.rate), slice.max);
+      if (!owed) return { text: '👛 You dropped your wallet, but there was nothing in it. Lucky escape!' };
+      const finder = await finderOf(ctx);
+      if (!finder) return { text: '👛 You dropped your wallet, but nobody was around to find it, so you picked it back up. Lucky escape!' };
+      const taken = take(owed);
+      db.addCents(server.key, finder.id, taken);
+      db.earn(server.key, finder.id, 'wheel', taken);
+      return {
+        text: `👛 You dropped your wallet! **${finder.name}** found it and kept ${lost(taken)} (${Math.round(slice.rate * 100)}% of your cash, ${formatMoney(slice.max)} at most).`,
+        ping: [finder, (mention) => `👛 ${mention}, you found ${user.name}'s wallet with ${gained(taken)} in it. Finders keepers!`],
+      };
     }
     case 'snake': {
       const paid = hospitalize(db, server.key, user.id, slice.scale, WHEEL_BRACKETS);
@@ -224,12 +240,6 @@ function land(slice, ctx) {
       const bar = energyOf(db, server.key, user.id);
       return { text: `⚡ Energy Surge! Your energy max is ${bar.max} for 12 hours, and it's full right now.` };
     }
-    case 'jail': {
-      const now = Date.now();
-      const until = Math.max(now, db.jailedUntil(server.key, user.id)) + slice.ms;
-      db.jail(server.key, user.id, until);
-      return { text: `🚔 Jail! No economy commands for ${formatWait(slice.ms)} (out <t:${stamp(until)}:R>). \`?stats\` still works.` };
-    }
     case 'charm': {
       // A slice naming its charm (a Coupon) always gives that one.
       const pool = slice.charm ? [charmById.get(slice.charm)] : charmsOf(slice.type, slice.severity);
@@ -240,7 +250,7 @@ function land(slice, ctx) {
     }
     case 'wild': {
       const option = slice.options[randomInt(slice.options.length)];
-      const inner = land(option, ctx);
+      const inner = await land(option, ctx);
       return { text: `🃏 Wild card... it's ${option.name}! ${inner.text}`, again: inner.again };
     }
     case 'again':
@@ -261,20 +271,34 @@ function steal(id, { server, user, db, track }) {
   return `they took your ${item.emoji} **${item.name}** (worth ${lost(item.price)})`;
 }
 
+// Who finds a dropped wallet: a random other player here who has used the
+// economy (a command count, so not just someone who was given cash) and has
+// a name to show, or null if there's nobody.
+async function finderOf({ server, user, db }) {
+  const ids = db.wallets(server.key).map((w) => w.user_id).filter((id) => id !== user.id && db.commandCount(server.key, id));
+  if (!ids.length) return null;
+  const names = await server.client.namesOf(ids);
+  const named = ids.filter((id) => names.get(id));
+  if (!named.length) return null;
+  const id = named[randomInt(named.length)];
+  return { id, name: names.get(id) };
+}
+
 // ?wheel odds: every slice of both wheels with its chance, grouped by kind,
 // good outcomes in green and bad ones in red (gambles stay plain). No emojis
 // on the lines: owner's call, it was too much.
 const GROUPS = [
-  ['Money', ['cash', 'lose', 'irs']],
+  ['Money', ['cash', 'lose', 'irs', 'wallet']],
   ['Charms', ['charm']],
   ['Items & perks', ['items', 'surge', 'again', 'wild']],
-  ['Bad luck', ['snake', 'hospital', 'pickpocket', 'robbed', 'jail']],
+  ['Bad luck', ['snake', 'hospital', 'pickpocket', 'robbed']],
 ];
 function odds() {
   const describe = (s) => ({
     cash: () => [green, formatMoney(s.cents)],
     lose: () => [red, `Lose ${formatMoney(s.cents)} (cash first, then items)`],
     irs: () => [red, `IRS audit: ${Math.round(s.rate * 100)}% of your cash, up to ${formatMoney(s.max)}`],
+    wallet: () => [red, `Dropped wallet: ${Math.round(s.rate * 100)}% of your cash, up to ${formatMoney(s.max)}, to another player`],
     charm: () => [s.type === 'lucky' ? green : red, `${SEVERITIES[s.type][s.severity][0]} ${TYPES[s.type].label.toLowerCase()}${s.charm ? `: ${charmById.get(s.charm).name}` : ''}`],
     items: () => [green, s.count > 1 ? `${s.count} ${s.tier} items` : `${/^[aeiou]/.test(s.tier) ? 'An' : 'A'} ${s.tier} item`],
     surge: () => [green, 'Energy Surge: double energy max for 12 hours'],
@@ -284,7 +308,6 @@ function odds() {
     hospital: () => [red, 'Hospital: a hospital bill'],
     pickpocket: () => [red, 'Thief: lose a random Backpack item (never a legendary)'],
     robbed: () => [red, 'Robbed: lose your best Backpack item (never a legendary)'],
-    jail: () => [red, `Jail for ${s.ms / 60_000} minutes`],
   })[s.kind]();
   // Good first, then gambles, then bad, within each group.
   const order = (paint) => (paint === green ? 0 : paint === red ? 2 : 1);
@@ -308,6 +331,6 @@ function odds() {
   };
   return [
     section('🎡 **Free wheel** (2 free spins every 24 hours)', WHEELS.free),
-    section('🎰 **Paid wheel** ($12,500, doubling each spin until your free spins are back)', WHEELS.paid),
+    section('🎰 **Paid wheel** ($10,000, 50% more each spin until your free spins are back)', WHEELS.paid),
   ];
 }

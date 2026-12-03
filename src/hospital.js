@@ -12,9 +12,11 @@ import { gained, lost } from './colors.js';
 // a percent: 0.5-1.5% of the first $100k, 8-10% up to $250k, 15-20% up to
 // $500k and 25-30% of anything above.
 export const BRACKETS = [[10_000_000, 50, 151], [25_000_000, 800, 1_001], [50_000_000, 1_500, 2_001], [Infinity, 2_500, 3_001]];
-// ?wheel's hospital and snake keep the bills from before: 1-4% of the first
-// $100k, 8-10% of anything above.
-export const WHEEL_BRACKETS = [[10_000_000, 100, 401], [Infinity, 800, 1_001]];
+// ?wheel's hospital and snake (and Friday the 13th, a curse won there) keep
+// the bills from before, 1-4% of the first $100k and 8-10% up to $350k, but
+// nothing above that: the wheel's prizes don't grow with wealth, so its bills
+// stop too (under $30,000).
+export const WHEEL_BRACKETS = [[10_000_000, 100, 401], [35_000_000, 800, 1_001], [Infinity, 0, 1]];
 
 // Items are taken lowest tier first (junk, then common, up to legendary),
 // cheapest first within a tier. Retired items can't be sold, so never.

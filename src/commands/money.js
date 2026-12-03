@@ -22,7 +22,6 @@ export default {
   description: 'your money, energy, licenses, tools, Backpack and safe, or someone else\'s; `extra` shows what was earned and lost where, and the next milestone',
   cooldown: 5_000,
   economy: true,
-  jailFree: true, // looking at your stats still works in ?wheel jail
   async run({ prefix, args, user, home, server, servers, channel, db, findMember, reply, replyParts, notHere }) {
     const extra = args[0]?.toLowerCase() === 'extra';
     if (extra) args = args.slice(1);
