@@ -9,7 +9,6 @@ import { partsOf } from './attachments.js';
 
 const KEPT = 2_000; // messages per place, the oldest forgotten first
 const DELETED = 50; // deleted messages per place
-const POSTS = 500; // snipes that can still be deleted, the oldest forgotten first
 const COPY_MAX = 50 * 1024 * 1024; // a bigger picture or video keeps just its name
 const SHRINK_OVER = 10 * 1024 * 1024; // pictures past this are shrunk, GIFs never
 // Every copy together: past this the oldest are dropped. Raise it on a
@@ -28,8 +27,6 @@ const where = new Map();
 // Files holding a copy, oldest first, and their size together.
 const copies = new Set();
 let bytes = 0;
-// Havoc's snipe messages (embed or text, and videos), id → { server, code, userId, name, ids }.
-const posts = new Map();
 
 function release(file) {
   if (copies.delete(file)) bytes -= file.copy.buffer.length;
@@ -39,8 +36,8 @@ function release(file) {
 export const forget = (message) => message.files.forEach(release);
 
 // Downloads a picture or video while its link still works. Pictures stay
-// as they are unless huge; anything over COPY_MAX, or that can't be
-// fetched, keeps just its name.
+// as they are unless huge (an encrypted one always does); anything over
+// COPY_MAX, or that can't be fetched, keeps just its name.
 async function download(client, file) {
   try {
     const res = await fetch(client.absoluteUrl(file.path));
@@ -49,7 +46,7 @@ async function download(client, file) {
     if (buffer.length > COPY_MAX || file.gone) return;
     let mime = res.headers.get('content-type')?.split(';')[0] || 'application/octet-stream';
     let filename = file.name ?? file.path.split('/').pop();
-    if (!file.name && mime !== 'image/gif' && buffer.length > SHRINK_OVER) {
+    if (!file.name && !file.sealed && mime !== 'image/gif' && buffer.length > SHRINK_OVER) {
       buffer = await sharp(buffer, { animated: true }).rotate()
         .resize(4096, 4096, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 85 }).toBuffer();
       mime = 'image/webp';
@@ -113,27 +110,15 @@ export function take(server, code, thread, matches = () => true) {
   return i < 0 ? null : deleted.splice(i, 1)[0];
 }
 
-// A kept file's link for posting it again, or null without a copy.
+// A kept file's link for posting it again, or null without a copy. An
+// encrypted picture goes up as a file, as Haven's app sends it.
 export async function linkOf(client, file) {
   const copy = file.copy;
   if (!copy) return null;
   try {
-    return await client.upload(copy.buffer, copy.filename, copy.mime, { file: !!file.name });
+    return await client.upload(copy.buffer, copy.filename, copy.mime, { file: !!file.name || !!file.sealed });
   } catch (err) {
     console.warn(`[snipe] Couldn't upload ${copy.filename} again: ${err.message}`);
     return null;
   }
 }
-
-// Remembers the messages a snipe was posted as, so whoever was sniped can
-// delete them.
-export function posted(server, code, sniped, ids) {
-  const post = { server, code, userId: sniped.userId, name: sniped.name, ids };
-  for (const id of ids) if (id) posts.set(id, post);
-  while (posts.size > POSTS) posts.delete(posts.keys().next().value);
-}
-
-// The snipe a message id belongs to (any of its messages), or null.
-export const postOf = (server, id) => (posts.get(id)?.server === server ? posts.get(id) : null);
-
-export const unpost = (post) => post.ids.forEach((id) => posts.delete(id));
