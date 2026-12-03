@@ -25,6 +25,8 @@ export const SEVERITIES = {
 // break), tool (a pole or pickaxe), bet, sell or buy (a ?shop purchase).
 // `ownSlice` charms are only won on their own wheel slice, never a charm slice
 // (event gifts have no slice, so they're never won at all).
+// `event` charms are holiday gifts (events.js), left out of ?charm list and
+// only found by their full name.
 // A Coupon's `cap` is the most it takes off a purchase.
 export const CHARMS = [
   { id: 'second_wind', type: 'lucky', severity: 'mild', emoji: '🔋', name: 'Second Wind', on: 'gather',
@@ -51,7 +53,7 @@ export const CHARMS = [
     text: 'Your next fish, mine or big-game hunt is guaranteed legendary.' },
   { id: 'golden_coupon', type: 'lucky', severity: 'insane', emoji: '🎫', name: 'Golden Coupon', on: 'buy', ownSlice: true, cap: 3_000_000,
     text: 'Your next shop purchase is free, up to $30,000 (anything pricier gets $30,000 off). It works on whatever you buy next, but with a Coupon too, the smaller one is used if it covers the price.' },
-  { id: 'thanksgiving_coupon', type: 'lucky', severity: 'strong', emoji: '🦃', name: 'Thanksgiving Coupon', on: 'buy', ownSlice: true, cap: 2_000_000,
+  { id: 'thanksgiving_coupon', type: 'lucky', severity: 'strong', emoji: '🦃', name: 'Thanksgiving Coupon', on: 'buy', ownSlice: true, event: true, cap: 2_000_000,
     text: 'Your next shop purchase is free, up to $20,000 (anything pricier gets $20,000 off). A gift from Thanksgiving 2026, never won on ?wheel.' },
 
   { id: 'black_cat', type: 'misfortune', severity: 'mild', emoji: '🐈‍⬛', name: 'Black Cat', on: 'gather',
@@ -149,14 +151,15 @@ export function pocketContents(rows) {
 }
 
 // A charm by name, forgiving about case and punctuation; partial names work
-// when they fit just one. Returns { charm } or { matches }.
+// when they fit just one, except for event charms. Returns { charm } or
+// { matches }.
 const key = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 export function findCharm(text) {
   const q = key(text);
   if (!q) return { matches: [] };
   const exact = CHARMS.find((c) => key(c.name) === q);
   if (exact) return { charm: exact };
-  const matches = CHARMS.filter((c) => key(c.name).includes(q));
+  const matches = CHARMS.filter((c) => !c.event && key(c.name).includes(q));
   return matches.length === 1 ? { charm: matches[0] } : { matches };
 }
 

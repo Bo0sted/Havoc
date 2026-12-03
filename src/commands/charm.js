@@ -20,7 +20,7 @@ export default {
     if (args.length === 1 && args[0].toLowerCase() === 'list') {
       const sections = Object.entries(TYPES).map(([type, { emoji, label }]) => {
         const key = Object.values(SEVERITIES[type]).map(([name, , dot]) => `${dot} ${name}`).join(' · ');
-        const lines = CHARMS.filter((c) => c.type === type).map((c) => `${c.emoji} ${charmName(c)}: ${c.text}`);
+        const lines = CHARMS.filter((c) => c.type === type && !c.event).map((c) => `${c.emoji} ${charmName(c)}: ${c.text}`);
         return [`${emoji} **${label}s** (${key})`, ...lines].join('\n');
       });
       return reply([...sections, `Charms sit in your Pocket (\`${prefix}stats\`). Only one fires per command, picked at random from the ones that fit it, good or bad.`]);
