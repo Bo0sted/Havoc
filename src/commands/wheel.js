@@ -11,12 +11,12 @@ import { gained, lost, green, red } from '../colors.js';
 import { formatWait } from '../duration.js';
 
 // Two free spins every 24 hours (counted from the first one), then paid
-// spins on a harsher wheel: $5,000, doubling with each one until the free
+// spins on a harsher wheel: $12,500, doubling with each one until the free
 // spins come back. Everything a spin does happens before the GIF is posted;
 // the result is told once the wheel has stopped.
 const DAY = 86_400_000;
 const FREE = 2;
-const PAID = 500_000; // $5,000, doubled for each paid spin already bought today
+const PAID = 1_250_000; // $12,500, doubled for each paid spin already bought today
 const priceOf = (bought) => PAID * 2 ** bought;
 const stamp = (ms) => Math.ceil(ms / 1000);
 // Money lost to the wheel is collected like a hospital bill (cash, then
@@ -85,7 +85,7 @@ function menu({ prefix, isAdmin, user, server, db, cooldowns, commands }) {
     `\`${prefix}bet wheel <amount>\` · ${bet}`,
     '',
     "**Free wheel:** Two free spins every day, on the house. You could win cash, a rare item, a burst of energy or a lucky charm... or get bitten by a snake. Your spins come back 24 hours after you use the first one.",
-    '**Paid wheel:** Out of free spins and feeling lucky? This wheel is riskier, but the prizes are way bigger, like a $40,000 jackpot or a legendary item. Your first spin costs $5,000, and each one after that costs double, until your free spins come back.',
+    '**Paid wheel:** Out of free spins and feeling lucky? This wheel is riskier, but the prizes are way bigger, like a $100,000 jackpot or two legendary items. Your first spin costs $12,500, and each one after that costs double, until your free spins come back.',
     '**Bet wheel:** Put some money on the line and let the wheel decide. You could lose it all or win up to 4 times your bet.',
   ].join('\n');
 }
@@ -169,7 +169,7 @@ function land(slice, ctx) {
   switch (slice.kind) {
     case 'cash':
       give(slice.cents);
-      return { text: `${slice.emoji} You won ${gained(slice.cents)}!${slice.cents >= 1_000_000 ? ' **JACKPOT!**' : ''}` };
+      return { text: `${slice.emoji} You won ${gained(slice.cents)}!${slice.cents >= 2_500_000 ? ' **JACKPOT!**' : ''}` };
     case 'lose':
       return { text: `💸 You lost a bet with a stranger. ${collect(slice.cents)}` };
     case 'irs': {
@@ -215,7 +215,9 @@ function land(slice, ctx) {
           lines.push(`${item.emoji} **${item.name}**, but your Backpack is full, so you got ${gained(item.price)} for it instead`);
         }
       }
-      return { text: `${slice.emoji} You won ${lines.join(' and ')}!` };
+      // More than two read better one per line.
+      const won = lines.length > 2 ? `:\n${lines.join('\n')}` : ` ${lines.join(' and ')}!`;
+      return { text: `${slice.emoji} You won${won}` };
     }
     case 'surge': {
       surge(db, server.key, user.id);
@@ -306,6 +308,6 @@ function odds() {
   };
   return [
     section('🎡 **Free wheel** (2 free spins every 24 hours)', WHEELS.free),
-    section('🎰 **Paid wheel** ($5,000, doubling each spin until your free spins are back)', WHEELS.paid),
+    section('🎰 **Paid wheel** ($12,500, doubling each spin until your free spins are back)', WHEELS.paid),
   ];
 }
