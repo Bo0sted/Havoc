@@ -61,9 +61,9 @@ const GAMES = {
   // where it lands. Fair: the multipliers average exactly 1×.
   wheel: {
     chance: WHEELS.bet.filter((s) => s.times > 1).length / WHEELS.bet.length,
-    odds: '2 in 5 to win, 1 in 5 tie (wager back) · pays up to 4×',
+    odds: '1 in 2 to win · pays 1.5× to 4×',
     spins: true,
-    cooldown: { win: 15_000, lose: 15_000, tie: 15_000 },
+    cooldown: { win: 15_000, lose: 15_000 },
   },
 };
 const ALIASES = { coin: 'coin', flip: 'coin', coinflip: 'coin', rps: 'rps', dice: 'dice', roll: 'dice', wheel: 'wheel', spin: 'wheel' };
@@ -177,7 +177,7 @@ async function spin({ wager, settle, wait, cmd, cooldowns, user, server, db, rep
   const index = randomInt(WHEELS.bet.length);
   const { times, emoji } = WHEELS.bet[index];
   const back = Math.round(wager * times);
-  const result = back > wager ? 'win' : back === wager ? 'tie' : 'lose';
+  const result = back > wager ? 'win' : 'lose';
   const gif = await spinGif('bet', index, () => reply(GENERATING));
   if (!gif) {
     // Too many spins being drawn right now: the wager goes back, and the cooldown too.
@@ -190,8 +190,7 @@ async function spin({ wager, settle, wait, cmd, cooldowns, user, server, db, rep
   wait(GAMES.wheel.cooldown[result]);
   const outcome = {
     win: `Congrats! You get your wager of ${formatMoney(wager)} back plus ${gained(back - wager)}.`,
-    tie: `Your ${formatMoney(wager)} is back.`,
-    lose: back ? 'You get half of your wager back only.' : `Sorry, you lost ${lost(wager)}.`,
+    lose: `Sorry, you lost ${lost(wager)}.`,
   }[result];
   return reply(`${emoji ?? '🎡'} The wheel landed on **${times}×**! ${outcome}${charmLine} You now have ${formatMoney(db.cents(server.key, user.id))}.`);
 }

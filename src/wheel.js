@@ -81,14 +81,14 @@ export const WHEELS = {
     ] },
   ],
   // ?bet wheel: what the wager is multiplied by. Exactly fair: the 20
-  // multipliers add up to 20, so on average you get your bet back. It wins
-  // as often as it loses (8 slices each, 4 ties), so it feels fair too
-  // (owner's call). Just the numbers, with an emoji only on the 4× jackpot.
-  bet: [4, 0, 1.5, 1, 0.5, 1.5, 0, 1, 1.5, 0.5, 0, 1.5, 1, 1.5, 0, 0.5, 1.5, 1, 1.5, 0].map((x) => ({
+  // multipliers add up to 20, so on average you get your bet back. Half the
+  // slices lose it all and half win 1.5× to 4×, with no ties or partial
+  // losses (owner's call). Just the numbers, with an emoji only on the 4× jackpot.
+  bet: [4, 0, 1.5, 0, 2, 0, 1.5, 0, 2, 0, 2, 0, 1.5, 0, 2, 0, 1.5, 0, 2, 0].map((x) => ({
     emoji: x === 4 ? '🎰' : null,
     label: `${x}×`,
     size: 22, // a bigger label: the number is all there is
-    color: { 0: '#2a2f3d', 0.5: '#cc5a14', 1: '#1d6ff2', 1.5: '#00a36c', 4: '#ffc21a' }[x],
+    color: { 0: '#2a2f3d', 1.5: '#00a36c', 2: '#1d6ff2', 4: '#ffc21a' }[x],
     kind: 'multiplier',
     times: x,
   })),
