@@ -189,9 +189,9 @@ async function spin({ wager, settle, wait, cmd, cooldowns, user, server, db, rep
   const charmLine = settle(back, result);
   wait(GAMES.wheel.cooldown[result]);
   const outcome = {
-    win: `Congrats! ${green(`+${formatMoney(back - wager)}`)}.`,
+    win: `Congrats! You get your wager of ${formatMoney(wager)} back plus ${gained(back - wager)}.`,
     tie: `Your ${formatMoney(wager)} is back.`,
-    lose: back ? `You get ${formatMoney(back)} back, so you lost ${lost(wager - back)}.` : `Sorry, you lost ${lost(wager)}.`,
+    lose: back ? 'You get half of your wager back only.' : `Sorry, you lost ${lost(wager)}.`,
   }[result];
   return reply(`${emoji ?? '🎡'} The wheel landed on **${times}×**! ${outcome}${charmLine} You now have ${formatMoney(db.cents(server.key, user.id))}.`);
 }
