@@ -28,7 +28,7 @@ async function run([word, model]) {
     if (!model) return 'Which model? Type on, then its name as the model server knows it.';
     console.log(`Checking the PC answers with ${model} (loading it can take a few seconds)...`);
     try {
-      await chat(url, model, [{ role: 'user', content: 'Say hi.' }], 1);
+      await chat(url, model, [{ role: 'user', content: 'Say hi.' }], { maxTokens: 1 });
     } catch (err) {
       return `The PC didn't answer, so the AI stays ${status.active ? 'on as it was' : 'off'}: ${err.message}`;
     }

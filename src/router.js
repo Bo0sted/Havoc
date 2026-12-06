@@ -1,7 +1,9 @@
 // Turns a chat message into a command run. In order:
 //   0. someone in AI mode (?ai on, src/ai.js) gets the AI instead: any
 //      command but ?ai, and any message calling Havoc, goes to it (bot
-//      channels still apply to non-admins; tried commands are logged 'denied')
+//      channels still apply to non-admins; tried commands are logged 'denied').
+//      A purchase the AI offers, once they say yes, comes back through here
+//      as their ?shop command (`passthrough`), past this step
 //   1. unknown commands, admin commands from non-admins, and in DMs anything
 //      not made for DMs (`dm: true`) are ignored silently
 //   2. once a server has bot channels, non-admins are ignored everywhere else
@@ -64,13 +66,13 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
   });
 
   // `dm` is the DM or group DM it came from, or undefined in a server channel.
-  async function handle(home, { channelCode, message, threadId, dm }) {
+  async function handle(home, { channelCode, message, threadId, dm, passthrough = false }) {
     const text = (message.content || '').trim();
-    if (waiting.get(answerKey(home, channelCode, threadId, message.user_id))?.(text)) return;
+    if (!passthrough && waiting.get(answerKey(home, channelCode, threadId, message.user_id))?.(text)) return;
     const prefixed = text.toLowerCase().startsWith(prefix.toLowerCase());
     const [word, ...args] = text.slice(prefix.length).trim().split(/\s+/);
     const cmd = prefixed ? byName.get((word || '').toLowerCase()) : undefined;
-    if (!dm && cmd?.name !== 'ai' && ai.on(home, message.user_id) && (cmd || (await ai.calls(home, channelCode, message)))) {
+    if (!passthrough && !dm && cmd?.name !== 'ai' && ai.on(home, message.user_id) && (cmd || (await ai.calls(home, channelCode, message)))) {
       return converse(home, { channelCode, message, threadId, cmd });
     }
     if (!cmd) return;
@@ -160,7 +162,11 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
     }
     const { reply } = output(home, { channelCode, message, threadId }, null, prefix, null);
     try {
-      await ai.answer(home, { channelCode, threadId, message, cmd, isAdmin, reply });
+      await ai.answer(home, {
+        channelCode, threadId, message, cmd, isAdmin, reply,
+        confirm: (accepts, ms) => answerFor(answerKey(home, channelCode, threadId, userId), accepts, ms),
+        run: (text) => handle(home, { channelCode, threadId, message: { ...message, content: `${prefix}${text}` }, passthrough: true }),
+      });
     } catch (err) {
       console.error(`[${home.name}] AI mode failed:`, err);
       reply(FAILED_REPLY).catch(() => {});

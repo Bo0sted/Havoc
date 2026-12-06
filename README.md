@@ -79,13 +79,20 @@ with an AI model running on the owner's PC whenever they @mention Havoc,
 reply to one of its messages or say "havoc", and any other command they
 type goes to the AI too, to be roasted for it. `?ai off` brings their
 commands back. It works in server channels only, and bot channels still
-apply to non-admins.
+apply to non-admins. Asked to buy something from the shop, the AI offers it
+with its shop price; once they say yes, Havoc buys it through `?shop` as if
+they'd typed it, with all its usual checks. It knows the Haven server's roles
+and their permissions (asked for again every 5 minutes), what the people in
+the conversation can and can't do, and can look up anyone else's roles. It
+tells Havoc admins (`admins` in `.env`) apart from Haven roles. For anything
+recent or that it doesn't know, it searches the web first, through SearXNG.
 
 Setting it up:
 
-1. On the PC: a model server with `/api/chat` and `/api/version`, behind a
-   gatekeeper that only lets those two through, reachable from Havoc's
-   server over a private network.
+1. On the PC: a model server with `/api/chat` and `/api/version`, and
+   SearXNG (with JSON results on) for `/search`, behind a gatekeeper that
+   only lets those three through, reachable from Havoc's server over a
+   private network.
 2. Set `AI_URL` in `.env` to the gatekeeper's address and restart Havoc.
 3. Switch the AI on from the server Havoc runs on with
    `npm run ai -- on <model>`. `npm run ai` alone opens a prompt that takes

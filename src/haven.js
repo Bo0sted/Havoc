@@ -477,6 +477,26 @@ export class HavenClient extends EventEmitter {
     return new Map(ids.map((id) => [id, this.members.get(id)?.name ?? null]));
   }
 
+  // Every role on the server, highest level first, each with its
+  // permissions ({ name, level, permissions, ... }), or null if Haven
+  // doesn't answer. Haven doesn't tell bots when roles change, so callers
+  // ask again now and then.
+  roles() {
+    if (!this.socket?.connected) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      this.socket.timeout(5000).emit('get-roles', {}, (err, res) => resolve(err ? null : res?.roles ?? null));
+    });
+  }
+
+  // Someone's roles, as { roles, highestRole } (each role { name, level,
+  // channel_id, ... }), or null if Haven doesn't answer.
+  userRoles(userId) {
+    if (!this.socket?.connected) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      this.socket.timeout(5000).emit('get-user-roles', { userId }, (err, res) => resolve(err || res?.error ? null : res));
+    });
+  }
+
   // Whether an account is a guest. Ids are never reused, so once known the
   // answer never changes; unknown after a fresh online list counts as not.
   async isGuest(id, channelCode) {

@@ -55,6 +55,10 @@ export default {
     }
     return buy(args.join(' '), { prefix, user, server, db, track, reply, awaitAnswer });
   },
+  // For AI mode (src/ai.js): the item someone means, to offer before buying
+  // it, and every item's number and price, to answer from.
+  find: findItem,
+  prices: () => STOCK.map((t) => `${numberOf(t)}. ${t.name} · ${formatMoney(t.price)}`),
   // Previous, Next or a page from the dropdown turns the message to it. One
   // opened while remote stays without anyone's things or promos.
   async interact({ prefix, home, embed, interaction, db, edit }) {
@@ -134,19 +138,24 @@ function view(prefix, list, page, top, remote) {
 
 // By number, or by name. A name that fits several items (a store selling
 // more than one thing) asks which one instead of guessing.
-function buy(text, { prefix, user, server, db, track, reply, awaitAnswer }) {
-  let tool;
+// The item `text` names (its number in the list, or its name) as
+// { item, number }, or { problem } to say instead.
+function findItem(text, prefix) {
   if (/^\d+$/.test(text)) {
-    tool = STOCK[Number(text) - 1];
-    if (!tool) return reply(`There's no item number ${Number(text)} in the shop.`);
-  } else {
-    const found = matchTools(text, STOCK);
-    if (!found.length) return reply(`There's no item called **${text}** in the shop.`);
-    if (found.length > 1) {
-      return reply(`Which one? ${found.map((t) => `**${numberOf(t)}.** ${t.name}`).join(', ')} (buy with \`${prefix}shop <number>\`)`);
-    }
-    [tool] = found;
+    const item = STOCK[Number(text) - 1];
+    return item ? { item, number: Number(text) } : { problem: `There's no item number ${Number(text)} in the shop.` };
   }
+  const found = matchTools(text, STOCK);
+  if (!found.length) return { problem: `There's no item called **${text}** in the shop.` };
+  if (found.length > 1) {
+    return { problem: `Which one? ${found.map((t) => `**${numberOf(t)}.** ${t.name}`).join(', ')} (buy with \`${prefix}shop <number>\`)` };
+  }
+  return { item: found[0], number: numberOf(found[0]) };
+}
+
+function buy(text, { prefix, user, server, db, track, reply, awaitAnswer }) {
+  const { item: tool, problem } = findItem(text, prefix);
+  if (problem) return reply(problem);
   if (BOOSTS.includes(tool)) return buyBoost(tool, { user, server, db, track, reply, awaitAnswer });
   if (LICENSES.includes(tool)) return buyLicense(tool, { user, server, db, track, reply });
   if (AMMO.includes(tool)) return buyAmmo(tool, { prefix, user, server, db, track, reply });
