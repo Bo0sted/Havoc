@@ -85,7 +85,10 @@ they'd typed it, with all its usual checks. It knows the Haven server's roles
 and their permissions (asked for again every 5 minutes), what the people in
 the conversation can and can't do, and can look up anyone else's roles. It
 tells Havoc admins (`admins` in `.env`) apart from Haven roles. For anything
-recent or that it doesn't know, it searches the web first, through SearXNG.
+recent or that it doesn't know, it searches the web first, through SearXNG,
+and it reads times from Havoc's own clock. For game questions it's given how
+energy and recovery items work (from the game's own numbers) and the
+person's cash, energy and gear.
 
 Setting it up:
 

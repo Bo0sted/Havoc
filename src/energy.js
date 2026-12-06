@@ -11,6 +11,9 @@ export const DEFAULTS = { max: 60, every: 60_000 };
 // Check these again if catch odds or item prices change. Ids are stored
 // (as the time of the last one), so never rename one.
 export const BOOST_COOLDOWN = 3_600_000;
+// The same in words, for AI mode's advice (src/ai.js); check it along with
+// the numbers above.
+export const BOOST_WORTH = "Per energy point they cost about what fishing earns with it and less than mining, hunting or a crew earn, so they only pay off when you're out of energy and want to keep mining, hunting or running a crew. For fishing alone they about break even.";
 export const BOOSTS = [
   { id: 'sports_massage', name: 'Sports Massage', price: 450_000, energy: 20 },
   { id: 'cryotherapy', name: 'Cryotherapy Session', price: 870_000, energy: 40 },
