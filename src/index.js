@@ -10,6 +10,7 @@ import commands from './commands/index.js';
 import { warmUp } from './wheel-gif.js';
 import { createReminders } from './reminders.js';
 import { createEmbeds } from './embeds.js';
+import { createAi } from './ai.js';
 
 const PREFIX = process.env.PREFIX || 'h!';
 const DB_PATH = process.env.DB_PATH || new URL('../havoc.db', import.meta.url).pathname;
@@ -37,7 +38,10 @@ db.seedEarnings(valueOf);
 const cooldowns = createCooldowns(db);
 const reminders = createReminders({ db, servers, prefix: PREFIX });
 const embeds = createEmbeds({ db, servers });
-const router = createRouter({ prefix: PREFIX, commands, servers, db, cooldowns, reminders, embeds });
+const ai = createAi({ db, prefix: PREFIX, commands, url: process.env.AI_URL });
+const router = createRouter({ prefix: PREFIX, commands, servers, db, cooldowns, reminders, embeds, ai });
+// AI mode that was on when Havoc stopped stays on only if the PC answers.
+ai.check().catch((err) => console.error('[ai] Start-up check failed:', err));
 // Idle embeds are greyed out within half a minute of ending.
 setInterval(() => embeds.sweep().catch((err) => console.error('[embeds] Sweep failed:', err)), 30_000).unref();
 
@@ -58,6 +62,10 @@ for (const server of servers) {
   server.client.on('ready', (user) => console.log(`[${server.name}] online as ${user.displayName} (prefix ${PREFIX})`));
   server.client.on('warn', log(console.warn));
   server.client.on('error', (err) => console.error(`[${server.name}] ${err.message}`));
+  // Server channel chat is kept for AI mode first, so it's there when the router asks.
+  for (const [name, own] of [['message', false], ['own-message', true]]) {
+    server.client.on(name, (event) => { if (!event.dm) ai.heard(server, { ...event, own }); });
+  }
   server.client.on('message', (event) => router.handle(server, event));
   server.client.on('interaction', (event) => router.interact(server, event));
   server.client.on('interaction', (event) => reminders.clicked(server, event).catch((err) => console.error(`[${server.name}] Snoozing by button failed:`, err)));

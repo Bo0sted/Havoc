@@ -1,4 +1,7 @@
 // Turns a chat message into a command run. In order:
+//   0. someone in AI mode (?ai on, src/ai.js) gets the AI instead: any
+//      command but ?ai, and any message calling Havoc, goes to it (bot
+//      channels still apply to non-admins; tried commands are logged 'denied')
 //   1. unknown commands, admin commands from non-admins, and in DMs anything
 //      not made for DMs (`dm: true`) are ignored silently
 //   2. once a server has bot channels, non-admins are ignored everywhere else
@@ -34,7 +37,7 @@ const GUEST_BLOCK = 12 * 3_600_000;
 const GUEST_REPLY = 'Guest accounts are unable to use economy commands';
 const FAILED_REPLY = 'Something went wrong (and not the fun kind of explosion).';
 
-export function createRouter({ prefix, commands, servers, db, cooldowns, reminders, embeds }) {
+export function createRouter({ prefix, commands, servers, db, cooldowns, reminders, embeds, ai }) {
   const byName = new Map();
   for (const cmd of commands) for (const n of [cmd.name, ...(cmd.aliases ?? [])]) byName.set(n, cmd);
 
@@ -64,9 +67,12 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
   async function handle(home, { channelCode, message, threadId, dm }) {
     const text = (message.content || '').trim();
     if (waiting.get(answerKey(home, channelCode, threadId, message.user_id))?.(text)) return;
-    if (!text.toLowerCase().startsWith(prefix.toLowerCase())) return;
+    const prefixed = text.toLowerCase().startsWith(prefix.toLowerCase());
     const [word, ...args] = text.slice(prefix.length).trim().split(/\s+/);
-    const cmd = byName.get((word || '').toLowerCase());
+    const cmd = prefixed ? byName.get((word || '').toLowerCase()) : undefined;
+    if (!dm && cmd?.name !== 'ai' && ai.on(home, message.user_id) && (cmd || (await ai.calls(home, channelCode, message)))) {
+      return converse(home, { channelCode, message, threadId, cmd });
+    }
     if (!cmd) return;
 
     const userId = message.user_id;
@@ -117,7 +123,7 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
       if (gift) await gift(out);
       const track = tracker(data, server.key, userId);
       await because(cmd.name, () => cmd.run({
-        cmd, prefix, args, message, channel, threadId, dm: dm ?? null, isAdmin, remote, home, server, db: data, cooldowns, commands, servers, track, reminders, embeds,
+        cmd, prefix, args, message, channel, threadId, dm: dm ?? null, isAdmin, remote, home, server, db: data, cooldowns, commands, servers, track, reminders, embeds, ai,
         // Whether NSFW is on (?nsfw) where the replies land, even while remote.
         nsfw: db.nsfw(home.key),
         // The person running it, or null while remote: their id on this
@@ -138,6 +144,26 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
       console.error(`[${home.name}] ${prefix}${cmd.name} failed:`, err);
       if (ran) db.commandFailed(ran);
       out.reply(FAILED_REPLY).catch(() => {});
+    }
+  }
+
+  // The AI answers someone in AI mode, as a reply to their message. A command
+  // they tried is logged as 'denied', since it didn't run.
+  async function converse(home, { channelCode, message, threadId, cmd }) {
+    const userId = message.user_id;
+    const isAdmin = home.admins.has(userId);
+    const channel = home.client.channel(channelCode);
+    if (!isAdmin && !inBotChannel(home, channel)) return;
+    if (cmd) {
+      const text = message.content.trim().slice(prefix.length).trim();
+      db.logCommand(home.key, userId, { name: message.username ?? '', command: cmd.name, text, channelId: channel?.id ?? null, status: 'denied' });
+    }
+    const { reply } = output(home, { channelCode, message, threadId }, null, prefix, null);
+    try {
+      await ai.answer(home, { channelCode, threadId, message, cmd, isAdmin, reply });
+    } catch (err) {
+      console.error(`[${home.name}] AI mode failed:`, err);
+      reply(FAILED_REPLY).catch(() => {});
     }
   }
 

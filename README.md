@@ -15,6 +15,7 @@ any number of servers at once and answers messages that start with a prefix
 | `?safe` | move things between your Backpack and your safe, or sell from the safe | 5sec |
 | `?give <user> <amount>` / `?give <user> <item> [amount\|all]` (also `?zelle`) | give someone cash, or items from your Backpack; they get a ping | 5sec |
 | `?blowup [@user]` | "explodes" a picture: the first attached image, else the named user's, else yours | 15sec |
+| `?ai [on\|off]` | AI mode for you on this server (see [AI mode](#ai-mode)) | 5sec |
 | `?id [@user]` | a Haven user id | 1hr |
 | `?cooldown` | **admin**: list cooldowns, `?cooldown <command> <X><sec\|min\|hr>` to override one on this server, `?cooldown reset <command>` to remove it | none |
 | `?remote [server]` | **admin**: run your commands as if on another server (replies still come here); alone, turns it off | none |
@@ -60,7 +61,8 @@ needing a server.
 | `src/index.js` | start-up: config, database, one connection per server |
 | `src/config.js` | reads and validates `SERVERS` |
 | `src/haven.js` | Haven client: login, messages, member lookups, sending |
-| `src/router.js` | admin check, `?remote`, guest check, cooldowns, payday, error handling |
+| `src/router.js` | AI mode, admin check, `?remote`, guest check, cooldowns, payday, error handling |
+| `src/ai.js` | AI mode: when the AI answers, what it's told, and switching it off when the PC stops answering |
 | `src/db.js` | SQLite storage; `db.linked` follows `?link` and only economy commands get it |
 | `src/cooldowns.js`, `src/duration.js` | cooldown checks and `30sec`/`5min`/`1hr` text |
 | `src/items.js` | everything that can be in a Backpack or safe, with sell prices |
@@ -69,6 +71,33 @@ needing a server.
 | `src/crew.js` | crew: catching alongside you, sharing the risk, wages and payday |
 | `src/members.js` | `@user` lookup shared by commands |
 | `src/commands/` | one file per command; `index.js` lists them |
+
+## AI mode
+
+`?ai on` puts someone in AI mode on that server. Havoc then answers them
+with an AI model running on the owner's PC whenever they @mention Havoc,
+reply to one of its messages or say "havoc", and any other command they
+type goes to the AI too, to be roasted for it. `?ai off` brings their
+commands back. It works in server channels only, and bot channels still
+apply to non-admins.
+
+Setting it up:
+
+1. On the PC: a model server with `/api/chat` and `/api/version`, behind a
+   gatekeeper that only lets those two through, reachable from Havoc's
+   server over a private network.
+2. Set `AI_URL` in `.env` to the gatekeeper's address and restart Havoc.
+3. Switch the AI on from the server Havoc runs on with
+   `npm run ai -- on <model>`. `npm run ai` alone opens a prompt that takes
+   `on [model]`, `off` and `status`. From another machine:
+   `ssh -t <server> 'cd havoc && npm run --silent ai'`.
+
+The switch is in the database, so it counts at once. When a reply fails and
+the PC doesn't answer a 3 second check, or doesn't answer when Havoc starts,
+the AI switches off for everyone until it's switched on again; everyone's
+`?ai on` is kept. Replies are capped at 350 tokens. The last 12 messages of
+each channel are kept in memory (never on disk) so the model can follow the
+conversation.
 
 ## Running it 24/7 on a free VPS
 

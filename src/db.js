@@ -21,6 +21,14 @@ const SCHEMA = `
     PRIMARY KEY (server, channel_id)
   );
   CREATE TABLE IF NOT EXISTS nsfw_servers (server TEXT NOT NULL PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS ai_mode (
+    server TEXT NOT NULL, user_id INTEGER NOT NULL,
+    PRIMARY KEY (server, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS ai_status (
+    id INTEGER PRIMARY KEY CHECK (id = 1), active INTEGER NOT NULL, model TEXT,
+    since INTEGER NOT NULL, note TEXT
+  );
   CREATE TABLE IF NOT EXISTS dailies (
     server TEXT NOT NULL, user_id INTEGER NOT NULL, last INTEGER NOT NULL, streak INTEGER NOT NULL,
     PRIMARY KEY (server, user_id)
@@ -217,6 +225,9 @@ const PLACES = { backpack: 'items', safe: 'safe_items' };
 export function openDb(path) {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL;');
+  // The AI console (scripts/ai.js) opens the same file, so a write waits a
+  // moment for the other's instead of failing.
+  db.exec('PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
   // A log of Havoc's sent messages that a short-lived feature kept; gone.
   db.exec('DROP TABLE IF EXISTS own_messages');
@@ -254,6 +265,13 @@ export function openDb(path) {
     nsfw: q('SELECT 1 FROM nsfw_servers WHERE server = ?'),
     nsfwOn: q('INSERT OR IGNORE INTO nsfw_servers (server) VALUES (?)'),
     nsfwOff: q('DELETE FROM nsfw_servers WHERE server = ?'),
+    aiMode: q('SELECT 1 FROM ai_mode WHERE server = ? AND user_id = ?'),
+    aiModeOn: q('INSERT OR IGNORE INTO ai_mode (server, user_id) VALUES (?, ?)'),
+    aiModeOff: q('DELETE FROM ai_mode WHERE server = ? AND user_id = ?'),
+    aiModeCount: q('SELECT COUNT(*) AS n FROM ai_mode'),
+    aiStatus: q('SELECT active, model, since, note FROM ai_status WHERE id = 1'),
+    setAiStatus: q(`INSERT INTO ai_status (id, active, model, since, note) VALUES (1, ?, ?, ?, ?)
+      ON CONFLICT DO UPDATE SET active = excluded.active, model = excluded.model, since = excluded.since, note = excluded.note`),
     ...totals(ownRows),
     daily: q('SELECT last, streak FROM dailies WHERE server = ? AND user_id = ?'),
     setDaily: q('INSERT INTO dailies (server, user_id, last, streak) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET last = excluded.last, streak = excluded.streak'),
@@ -484,6 +502,21 @@ export function openDb(path) {
     nsfw: (server) => !!s.nsfw.get(server),
     // True when it changed (false if it was already that way).
     setNsfw: (server, on) => (on ? s.nsfwOn : s.nsfwOff).run(server).changes > 0,
+
+    // Whether someone turned AI mode on for themselves on a server (?ai on).
+    aiMode: (server, userId) => !!s.aiMode.get(server, userId),
+    // True when it changed (false if it was already that way).
+    setAiMode: (server, userId, on) => (on ? s.aiModeOn : s.aiModeOff).run(server, userId).changes > 0,
+    // How many people have AI mode on, every server counted.
+    aiModeCount: () => s.aiModeCount.get().n,
+    // The AI's own switch, for everyone: { active, model, since, note }.
+    // The console (scripts/ai.js) sets it, and Havoc turns it off when the
+    // PC stops answering. The model is kept while it's off.
+    aiStatus: () => {
+      const row = s.aiStatus.get();
+      return row ? { ...row, active: !!row.active } : { active: false, model: null, since: 0, note: null };
+    },
+    setAiStatus: (active, note, model = s.aiStatus.get()?.model ?? null) => s.setAiStatus.run(active ? 1 : 0, model, Date.now(), note),
 
     cents: (server, userId) => s.cents.get(server, userId)?.cents ?? 0,
     // What someone keeps in their Backpack (the default) or safe, as { item, qty }.

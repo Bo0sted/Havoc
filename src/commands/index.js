@@ -9,6 +9,7 @@ import reddit from './reddit.js';
 import dadjoke from './dadjoke.js';
 import advice from './advice.js';
 import pokemon from './pokemon.js';
+import ai from './ai.js';
 import fish from './fish.js';
 import mine from './mine.js';
 import hunt from './hunt.js';
@@ -47,4 +48,4 @@ import logs from './logs.js';
 import link from './link.js';
 import embeds from './embeds.js';
 
-export default [help, cat, dog, fox, duck, funfact, reddit, dadjoke, advice, pokemon, fish, mine, hunt, crew, daily, wheel, lottery, hangman, money, charm, value, transactions, sell, safe, give, shop, top, gdp, bet, mp, blowup, id, remind, snooze, cooldown, botchannel, nsfw, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, logs, embeds, link];
+export default [help, cat, dog, fox, duck, funfact, reddit, dadjoke, advice, pokemon, ai, fish, mine, hunt, crew, daily, wheel, lottery, hangman, money, charm, value, transactions, sell, safe, give, shop, top, gdp, bet, mp, blowup, id, remind, snooze, cooldown, botchannel, nsfw, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, logs, embeds, link];

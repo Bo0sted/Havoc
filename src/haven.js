@@ -204,8 +204,9 @@ export class HavenClient extends EventEmitter {
       if (content === null) return;
       message = { ...message, content };
     }
-    // Havoc's own messages are only watched for their ids (see sendForEdit).
-    if (message.user_id === this.user.id) return this.emit('own-message', { channelCode, message });
+    // Havoc's own messages are only watched for their ids (see sendForEdit)
+    // and kept as recent chat for AI mode.
+    if (message.user_id === this.user.id) return this.emit('own-message', { channelCode, message, threadId, dm });
     if (message.is_webhook) return;
     // A channel not in the list yet is skipped and the list refreshed
     // rather than guessed at.
