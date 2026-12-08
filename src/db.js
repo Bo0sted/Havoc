@@ -582,7 +582,7 @@ export function openDb(path) {
     // Fires one round. False if there wasn't one.
     useAmmo: (server, userId, ammo) => s.useAmmo.run(server, userId, ammo).changes > 0,
     licenses: (server, userId) => s.licenses.all(server, userId).map((r) => r.license),
-    // Whether someone turned gifts off (?give off): nobody can give them anything.
+    // Whether someone turned gifts off (?give settings): nobody can give them anything.
     giftsOff: (server, userId) => !!s.giftsOff.get(server, userId),
     // True when it changed (false if it was already that way).
     setGiftsOff: (server, userId, off) =>

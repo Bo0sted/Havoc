@@ -2,11 +2,12 @@ import { formatMoney } from '../items.js';
 import { pick } from '../gather.js';
 import { placeOf, choose, fit, describe, TIERS } from '../storage.js';
 import { gained, lost } from '../colors.js';
+import { settingsMenu } from '../settings.js';
 
 // Gives cash, or items from your Backpack, to someone else. It all moves
 // first; then a few seconds of dots for show, the result, and a ping for
 // the receiver. Counted as 'gifts' (given / received) in ?stats extra.
-// `?give off` stops anyone (admins too) giving you anything until `?give on`.
+// Gifts off (?give settings) stops anyone, admins too, giving you anything.
 const CASH = [
   '💸 Laundering it through a laundromat',
   "💸 Explaining to the IRS that it's a gift",
@@ -61,19 +62,37 @@ async function splitTarget(findMember, args) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// ?give settings: a Gifts toggle (src/settings.js), on by default. It's
+// saved the other way round, as gifts_off.
+const settings = settingsMenu({
+  title: 'Gift Settings',
+  settings: {
+    gifts: {
+      label: 'Gifts',
+      description: 'Whether people can give you cash and items',
+      flipped: (on) => (on ? 'People can now give you cash and items' : 'People can no longer give you cash or items'),
+    },
+  },
+  get: (db, server, userId) => new Set(db.giftsOff(server, userId) ? [] : ['gifts']),
+  set: (db, server, userId, id, on) => db.setGiftsOff(server, userId, !on),
+});
+
 export default {
   name: 'give',
   aliases: ['zelle', 'gift'],
   category: 'economy',
-  usage: ['<user> <amount>', '<user> <item> [amount|all]', 'off', 'on'],
-  description: 'give someone cash, or items from your Backpack; `off` stops anyone giving you anything, `on` allows it again',
+  usage: ['<user> <amount>', '<user> <item> [amount|all]', 'settings'],
+  description: 'give someone cash, or items from your Backpack; `settings` turns gifts to you on or off',
   cooldown: 5_000,
   economy: true,
-  async run({ prefix, args, user, server, db, track, findMember, isGuest, reply, replyEditable, ping, notHere }) {
+  // `?give settings` takes nothing after it: anything typed there is ignored.
+  // The old `?give on` / `?give off` open it too, changing nothing.
+  async run(ctx) {
+    const { prefix, args, user, server, db, track, findMember, isGuest, reply, replyEditable, ping, notHere } = ctx;
     if (!user) return notHere();
-    const usage = `Usage: \`${prefix}give <user> <amount>\` or \`${prefix}give <user> <item> [amount|all]\`, or \`${prefix}give off\` / \`${prefix}give on\` to stop or allow gifts to you`;
-    const toggle = args.length === 1 && ['off', 'on'].includes(args[0].toLowerCase()) && args[0].toLowerCase();
-    if (toggle) return reply(setGifts(prefix, db, server, user, toggle === 'off'));
+    const usage = `Usage: \`${prefix}give <user> <amount>\` or \`${prefix}give <user> <item> [amount|all]\`, or \`${prefix}give settings\` to stop or allow gifts to you`;
+    const first = args[0]?.toLowerCase();
+    if (['settings', 'setting'].includes(first) || (args.length === 1 && ['on', 'off'].includes(first))) return settings.show(ctx);
     if (args.length < 2) return reply(usage);
 
     const { member, rest, query } = await splitTarget(findMember, args);
@@ -127,14 +146,5 @@ export default {
     await edit(`✅ Gave ${describe(gift.lots)} to ${member.name}.${extra}`);
     return ping(member, (mention) => `🎁 ${mention}, ${user.name} gave you ${describe(gift.lots)}.`);
   },
+  interact: (ctx) => settings.interact(ctx),
 };
-
-function setGifts(prefix, db, server, user, off) {
-  const changed = db.setGiftsOff(server.key, user.id, off);
-  if (off) {
-    return changed
-      ? `🚫 Gifts are off: nobody can give you cash or items here. Turn them back on with \`${prefix}give on\`.`
-      : `Gifts are already off. Turn them back on with \`${prefix}give on\`.`;
-  }
-  return changed ? '🎁 Gifts are on again: people can give you cash and items.' : 'Gifts are already on.';
-}
