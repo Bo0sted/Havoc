@@ -62,9 +62,10 @@ for (const server of servers) {
   server.client.on('ready', (user) => console.log(`[${server.name}] online as ${user.displayName} (prefix ${PREFIX})`));
   server.client.on('warn', log(console.warn));
   server.client.on('error', (err) => console.error(`[${server.name}] ${err.message}`));
-  // Server channel chat is kept for AI mode first, so it's there when the router asks.
+  // Server channel chat is kept for AI mode first, so it's there when the
+  // router asks. Not Havoc's ephemeral messages: only one person sees each.
   for (const [name, own] of [['message', false], ['own-message', true]]) {
-    server.client.on(name, (event) => { if (!event.dm) ai.heard(server, { ...event, own }); });
+    server.client.on(name, (event) => { if (!event.dm && !event.message.ephemeral) ai.heard(server, { ...event, own }); });
   }
   server.client.on('message', (event) => router.handle(server, event));
   server.client.on('interaction', (event) => router.interact(server, event));

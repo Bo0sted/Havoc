@@ -189,6 +189,7 @@ const COLUMNS = [
   ['energy', 'surge_until', 'INTEGER NOT NULL DEFAULT 0'],
   ['crew', 'energy', 'INTEGER NOT NULL DEFAULT 0'],
   ['embeds', 'players', "TEXT NOT NULL DEFAULT '[]'"],
+  ['embeds', 'embeds', "TEXT NOT NULL DEFAULT '[]'"],
 ];
 
 // The command log (?logs): someone's rows, or just those whose typed text
@@ -353,8 +354,8 @@ export function openDb(path) {
     upload: q('SELECT url FROM uploads WHERE server = ? AND key = ?'),
     setUpload: q('INSERT INTO uploads (server, key, url) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET url = excluded.url'),
     keepUploads: q('DELETE FROM uploads WHERE key NOT IN (SELECT value FROM json_each(?))'),
-    addEmbed: q(`INSERT INTO embeds (server, message_id, channel_id, thread_id, user_id, command, status, responds, components, created, active, players)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    addEmbed: q(`INSERT INTO embeds (server, message_id, channel_id, thread_id, user_id, command, status, responds, components, created, active, players, embeds)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     busyEmbed: q(`SELECT * FROM embeds WHERE server = ? AND status = 'manual-temporary' AND active >= ?
       AND (user_id = ? OR EXISTS (SELECT 1 FROM json_each(players) WHERE value = ?)) LIMIT 1`),
     embed: q('SELECT * FROM embeds WHERE server = ? AND message_id = ?'),
@@ -362,7 +363,7 @@ export function openDb(path) {
     userEmbeds: q('SELECT * FROM embeds WHERE server = ? AND user_id = ? AND status = ?'),
     idleEmbeds: q("SELECT * FROM embeds WHERE server = ? AND status != 'permanent' AND active < ?"),
     touchEmbed: q('UPDATE embeds SET active = ? WHERE server = ? AND message_id = ?'),
-    setEmbedParts: q('UPDATE embeds SET components = ? WHERE server = ? AND message_id = ?'),
+    setEmbedParts: q('UPDATE embeds SET components = COALESCE(?, components), embeds = COALESCE(?, embeds) WHERE server = ? AND message_id = ?'),
     deleteEmbed: q('DELETE FROM embeds WHERE server = ? AND message_id = ?'),
     restartEmbeds: q("UPDATE embeds SET active = 0 WHERE status != 'permanent'"),
     keyPin: q('SELECT key FROM key_pins WHERE server = ? AND user_id = ? AND kind = ?'),
@@ -814,11 +815,12 @@ export function openDb(path) {
     }),
     // Forgets every server's saved link for any key not in `keys`.
     keepUploads: (keys) => s.keepUploads.run(JSON.stringify(keys)).changes,
-    // Havoc's live embeds (src/embeds.js), by message id; `components` and
-    // `players` (who else it belongs to) are stored as JSON, and `active` is
-    // when it last answered a click.
+    // Havoc's live embeds (src/embeds.js), by message id; `components`,
+    // `embeds` (for their sliders and toggles) and `players` (who else it
+    // belongs to) are stored as JSON, and `active` is when it last answered
+    // a click.
     addEmbed: (server, e) => s.addEmbed.run(server, e.messageId, e.channelId, e.threadId, e.userId, e.command,
-      e.status, e.responds, JSON.stringify(e.components), e.at, e.at, JSON.stringify(e.players)),
+      e.status, e.responds, JSON.stringify(e.components), e.at, e.at, JSON.stringify(e.players), JSON.stringify(e.embeds)),
     embed: (server, messageId) => s.embed.get(server, messageId) ?? null,
     // A manual-temporary embed active since `since` that this person is in, or null.
     busyEmbed: (server, userId, since) => s.busyEmbed.get(server, since, userId, userId) ?? null,
@@ -826,7 +828,9 @@ export function openDb(path) {
     userEmbeds: (server, userId, status) => s.userEmbeds.all(server, userId, status),
     idleEmbeds: (server, before) => s.idleEmbeds.all(server, before),
     touchEmbed: (server, messageId, at) => s.touchEmbed.run(at, server, messageId),
-    setEmbedParts: (server, messageId, components) => s.setEmbedParts.run(JSON.stringify(components), server, messageId),
+    // Either one left out stays as stored.
+    setEmbedParts: (server, messageId, { components, embeds }) =>
+      s.setEmbedParts.run(components ? JSON.stringify(components) : null, embeds ? JSON.stringify(embeds) : null, server, messageId),
     deleteEmbed: (server, messageId) => s.deleteEmbed.run(server, messageId),
     // At start-up: every embed but the permanent ones counts as idle since forever.
     restartEmbeds: () => s.restartEmbeds.run(),

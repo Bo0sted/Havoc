@@ -197,10 +197,12 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
     return true;
   }
 
-  // A click or pick on a live embed's buttons or dropdowns, answered by the
-  // `interact` of the command that posted it. Clicks the embed doesn't take
-  // (it ended, or isn't theirs) are ignored. `awaitAnswer` waits for the
-  // clicker's next message where the embed is, as in a command's run.
+  // A click or pick on a live embed's buttons, dropdowns, sliders or
+  // toggles, answered by the `interact` of the command that posted it.
+  // Clicks the embed doesn't take (it ended, or isn't theirs) are ignored.
+  // `awaitAnswer` waits for the clicker's next message where the embed is,
+  // as in a command's run; `ephemeral` replies to the embed with parts
+  // ({ embeds, components }) only the clicker sees, which Haven never keeps.
   async function interact(home, { interaction }) {
     const embed = embeds.click(home, interaction);
     const cmd = embed && byName.get(embed.command);
@@ -211,6 +213,7 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
         prefix, commands, servers, home, embed, interaction, db: cmd.category === 'economy' ? db.linked : db,
         edit: (parts) => embeds.edit(home, embed, parts),
         end: (parts) => embeds.end(home, embed, parts),
+        ephemeral: (parts) => code && home.client.post(code, { content: '', ...parts, ephemeral: true, recipientId: interaction.user.id }, { replyTo: embed.message_id, threadId: embed.thread_id }),
         awaitAnswer: (accepts, ms) => answerFor(answerKey(home, code, embed.thread_id, interaction.user.id), accepts, ms),
       }));
     } catch (err) {

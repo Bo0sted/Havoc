@@ -3,15 +3,16 @@ import { findTool } from '../tools.js';
 import { TIERS, choose, describe } from '../storage.js';
 import { gained, lost } from '../colors.js';
 import { drawCharm, kickedIn } from '../charms.js';
-import { matchAnswer } from '../answers.js';
+import { byline, ownerByline } from '../byline.js';
 
 // ?sell settings: on/off choices saved on the seller's profile, all off by
-// default. `on` / `off` say what each means for selling.
+// default, each a toggle on one embed (owner's wording). Flipping one saves
+// it and tells the seller what it now does, in a message only they see.
 const SETTINGS = {
   legendary: {
-    description: (p) => `Whether legendary items should be automatically sold when you use ${p}sell all`,
-    on: (p) => `\`${p}sell all\` sells your legendaries too`,
-    off: (p) => `\`${p}sell all\` keeps your legendaries`,
+    label: 'Legendaries',
+    description: 'Whether legendaries should be sold when running `sell all`',
+    flipped: (on) => `Legendaries will ${on ? 'now' : 'no longer'} be sold when running \`sell all\``,
   },
 };
 
@@ -22,32 +23,41 @@ export default {
   description: `sell from your Backpack; categories: ${[...TIERS].join(', ')} (selling all keeps legendaries unless you change it in settings)`,
   cooldown: 5_000,
   economy: true,
-  async run({ prefix, args, user, server, db, track, reply, notHere }) {
+  // `?sell settings` takes nothing after it: anything typed there is ignored.
+  async run({ prefix, args, user, server, channel, db, track, reply, replyParts, notHere }) {
     if (!user) return notHere();
-    if (['settings', 'setting'].includes(args[0]?.toLowerCase())) return reply(settings(prefix, args.slice(1), db, server, user));
+    if (['settings', 'setting'].includes(args[0]?.toLowerCase())) {
+      return replyParts(settings(await byline(server.client, user, channel?.code), db.sellSettings(server.key, user.id)));
+    }
     return sellFrom('backpack', args, { prefix, user, server, db, track, reply });
+  },
+  // A flip of one of its toggles (only its owner's get here, src/embeds.js).
+  async interact({ home, embed, interaction, db, edit, ephemeral }) {
+    const setting = SETTINGS[interaction.custom_id];
+    if (interaction.component_type !== 'toggle' || !setting) return;
+    const on = interaction.value === true;
+    db.setSellSetting(home.key, embed.user_id, interaction.custom_id, on);
+    const top = await ownerByline(home.client, embed);
+    await Promise.all([
+      edit(settings(top, db.sellSettings(home.key, embed.user_id))),
+      ephemeral({ embeds: [{ ...top, title: 'Success!', description: setting.flipped(on) }] }),
+    ]);
   },
 };
 
-// `?sell settings` lists them, `?sell settings <name>` shows one,
-// `?sell settings <name> on|off` changes it.
-function settings(prefix, [name, value, ...extra], db, server, user) {
-  const mine = db.sellSettings(server.key, user.id);
-  const list = Object.entries(SETTINGS).map(([id, s]) =>
-    `\`${prefix}sell settings ${id} on|off\` (now ${mine.has(id) ? 'on' : 'off'}) · ${s.description(prefix)}`);
-  const menu = `⚙️ **Sell settings**\n${list.join('\n')}`;
-  if (!name) return menu;
-  const id = matchAnswer(name, Object.keys(SETTINGS));
-  if (!id) return `There's no sell setting called **${name}**.\n\n${menu}`;
-
-  const setting = SETTINGS[id];
-  const now = mine.has(id);
-  if (!value) return `${setting[now ? 'on' : 'off'](prefix)}. Turn it ${now ? 'off' : 'on'} with \`${prefix}sell settings ${id} ${now ? 'off' : 'on'}\`.`;
-  const want = !extra.length && matchAnswer(value, ['on', 'off']);
-  if (!want) return `Usage: \`${prefix}sell settings ${id} on|off\``;
-  return db.setSellSetting(server.key, user.id, id, want === 'on')
-    ? `✅ Saved: ${setting[want](prefix)}.`
-    : `Already ${want}: ${setting[want](prefix)}.`;
+// The settings embed under its owner's picture and name (`top`, see
+// src/byline.js): a toggle per setting, then what it's for. `mine` is the
+// set of settings they have on.
+function settings(top, mine) {
+  const entries = Object.entries(SETTINGS);
+  return {
+    embeds: [{
+      ...top,
+      title: 'Sell Settings',
+      description: entries.map(([id, s]) => `{{${id}}} **${s.label}:** ${s.description}`).join('\n'),
+      widgets: entries.map(([id, s]) => ({ type: 'toggle', custom_id: id, checked: mine.has(id), label: s.label })),
+    }],
+  };
 }
 
 // ?sell (the Backpack) and ?safe sell (the safe) work the same way.
@@ -68,7 +78,7 @@ export function sellFrom(place, args, { prefix, user, server, db, track, reply }
   const { lots, error, usage: badAmount, keptLegendaries } = choose(args, db.items(server.key, user.id, place), { allKeepsLegendaries: keepLegendaries, where, verb: 'sold' });
   if (badAmount) return reply(usage);
   if (error) return reply(error);
-  const instead = place === 'safe' ? '' : `, or use \`${prefix}sell settings legendary on\` to include them`;
+  const instead = place === 'safe' ? '' : `, or turn on Legendaries in \`${prefix}sell settings\` to include them`;
   const kept = keptLegendaries ? ` Legendaries stay in your ${box}: sell those by name${instead}.` : '';
   if (!lots.length) return reply(`Nothing to sell.${kept}`);
 

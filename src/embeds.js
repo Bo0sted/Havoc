@@ -1,4 +1,5 @@
-// Havoc's embeds with buttons or dropdowns, and when each stops answering.
+// Havoc's embeds with buttons, dropdowns, sliders or toggles, and when each
+// stops answering.
 // A live embed has a row in the embeds table; a click on any other message
 // of Havoc's (one from before a restart, say) is ignored. Every embed has
 //   a status   temporary (the default): ends when its owner runs another
@@ -24,6 +25,12 @@ export const IDLE = 5 * 60_000;
 // The same components with every button and dropdown greyed out.
 export const greyed = (rows) => rows.map((row) => ({ ...row, components: row.components.map((c) => ({ ...c, disabled: true })) }));
 
+// Widgets that answer, which sit in an embed's text rather than its components.
+const CONTROLS = new Set(['slider', 'toggle']);
+const hasControls = (embeds = []) => embeds.some((e) => e.widgets?.some((w) => CONTROLS.has(w.type)));
+// The same embeds with every slider and toggle greyed out.
+const greyedEmbeds = (embeds) => embeds.map((e) => (e.widgets ? { ...e, widgets: e.widgets.map((w) => (CONTROLS.has(w.type) ? { ...w, disabled: true } : w)) } : e));
+
 const isLive = (row, now = Date.now()) => row.status === PERMANENT || row.active >= now - IDLE;
 
 export function createEmbeds({ db, servers }) {
@@ -33,15 +40,15 @@ export function createEmbeds({ db, servers }) {
 
   // Posts `fields` ({ content, embeds, components }) as a reply to `message`
   // where it was typed, and keeps it live for `command` when it has
-  // components (one without has nothing to click, so nothing to keep).
-  // Resolves with its message id, or null if it wasn't sent or Haven never
-  // echoed it (then nothing is kept and clicks are ignored).
+  // components, sliders or toggles (one without has nothing to click, so
+  // nothing to keep). Resolves with its message id, or null if it wasn't
+  // sent or Haven never echoed it (then nothing is kept and clicks are ignored).
   async function post(home, { channelCode, threadId, message, command }, fields, { status = TEMPORARY, responds = OWNER, players = [] } = {}) {
     const messageId = await home.client.postForEdit(channelCode, fields, { replyTo: message.id, threadId });
-    if (!messageId || !fields.components?.length) return messageId;
+    if (!messageId || !(fields.components?.length || hasControls(fields.embeds))) return messageId;
     db.addEmbed(home.key, {
       messageId, channelId: home.client.channel(channelCode)?.id ?? null, threadId: threadId ?? null,
-      userId: message.user_id, command, status, responds, components: fields.components ?? [], players, at: Date.now(),
+      userId: message.user_id, command, status, responds, components: fields.components ?? [], embeds: fields.embeds ?? [], players, at: Date.now(),
     });
     return messageId;
   }
@@ -61,22 +68,24 @@ export function createEmbeds({ db, servers }) {
   // their commands run meanwhile.
   const busy = (home, userId) => db.busyEmbed(home.key, userId, Date.now() - IDLE);
 
-  // Changes a live embed's parts and keeps the stored components current.
+  // Changes a live embed's parts and keeps the stored ones current.
   async function edit(home, row, parts) {
     const ok = await home.client.editParts(row.message_id, parts);
-    if (ok && parts.components) db.setEmbedParts(home.key, row.message_id, parts.components);
+    if (ok) db.setEmbedParts(home.key, row.message_id, parts);
     return ok;
   }
 
   // Forgets an embed first, so no click gets through meanwhile, then greys
   // it out for everyone. `parts` can give its last embeds, and the
-  // components to grey out when they changed since the last edit.
+  // components to grey out when they changed since the last edit. Sliders
+  // and toggles in its embeds are greyed out too (Haven refuses them then).
   async function end(home, row, parts = {}) {
     const current = db.embed(home.key, row.message_id);
     if (!current) return;
     db.deleteEmbed(home.key, current.message_id);
     const components = greyed(parts.components ?? JSON.parse(current.components));
-    await home.client.editParts(current.message_id, { ...parts, components });
+    const embeds = parts.embeds ?? JSON.parse(current.embeds);
+    await home.client.editParts(current.message_id, { ...parts, components, ...(hasControls(embeds) && { embeds: greyedEmbeds(embeds) }) });
   }
 
   // Another command from this person on this server ends their temporary embeds.
