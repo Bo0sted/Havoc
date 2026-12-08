@@ -9,16 +9,21 @@ import { placeOf } from '../storage.js';
 import { partyFor, crewTrip } from '../crew.js';
 import { formatMoney } from '../items.js';
 import { gained, lost } from '../colors.js';
+import { settingsMenu } from '../settings.js';
 
-// ?hunt settings: auto/off choices saved on the hunter's profile, all off
-// by default. `auto` / `off` say what each means for hunting.
-const SETTINGS = {
-  ammo: {
-    description: 'Would you like to automatically purchase more ammo when you run out? The bot will ensure you have enough before making the purchase',
-    auto: () => 'when you run out of ammo, the bot buys another box for your gun if you can afford it',
-    off: (p) => `when you run out of ammo, you buy more yourself in \`${p}shop\``,
+// ?hunt settings: toggles saved on the hunter's profile (src/settings.js).
+const settings = settingsMenu({
+  title: 'Hunt Settings',
+  settings: {
+    ammo: {
+      label: 'Auto-buy Ammo',
+      description: 'Whether a box of ammo should be bought for you when you run out, if you can afford it',
+      flipped: (on) => `A box of ammo will ${on ? 'now' : 'no longer'} be bought for you when you run out`,
+    },
   },
-};
+  get: (db, server, userId) => db.huntSettings(server, userId),
+  set: (db, server, userId, id, on) => db.setHuntSetting(server, userId, id, on),
+});
 
 // The riskiest jobs, and the best paid: a Hunting License, a gun and 1
 // round per hunt (hunting guides bring their own). Small game (any gun, 2
@@ -95,10 +100,10 @@ export default {
   cooldown: 5_000,
   economy: true,
   cooldownText: (wait) => `🔫 You're still reloading. Try again in ${wait}.`,
-  async run({ prefix, args, user, server, db, track, reply, notHere }) {
-    if (['settings', 'setting'].includes(args[0]?.toLowerCase())) {
-      return user ? reply(settings(prefix, args.slice(1), db, server, user)) : notHere();
-    }
+  // `?hunt settings` takes nothing after it: anything typed there is ignored.
+  async run(ctx) {
+    const { prefix, args, user, server, db, track, reply, notHere } = ctx;
+    if (['settings', 'setting'].includes(args[0]?.toLowerCase())) return user ? settings.show(ctx) : notHere();
     const mode = MODES[matchAnswer(args.join(' '), Object.keys(MODES))];
     if (!mode) return reply(`Usage: \`${prefix}hunt small\` (any gun, 2 energy) or \`${prefix}hunt big\` (a shotgun or better, 3 energy)`);
     if (!user) return notHere();
@@ -153,15 +158,16 @@ export default {
     lines.push(...crewTrip(db, server.key, user.id, party, { energy: mode.energy, stream: 'hunting', emoji: '🔫', verb: 'bagged', track, prefix }));
     return reply(charmed + lines.join('\n'));
   },
+  interact: (ctx) => settings.interact(ctx),
 };
 
-// Out of ammo. With ?hunt settings ammo auto, a box for the gun follows in
+// Out of ammo. With Auto-buy Ammo on (?hunt settings), a box for the gun follows in
 // its own message, bought at full price (never with a Coupon) and only when
 // it's affordable; without, the message ends with a tip about the setting.
 async function outOfAmmo(gun, ammo, { prefix, user, server, db, track, reply }) {
   const out = `🔫 You're out of ammo. Buy more ${ammo.name} in \`${prefix}shop\`.`;
   if (!db.huntSettings(server.key, user.id).has('ammo')) {
-    return reply(`${out}\nPro tip: \`${prefix}hunt settings ammo auto\` can allow the bot to automatically purchase and refill your ammo on your behalf.`);
+    return reply(`${out}\nPro tip: turning on Auto-buy Ammo in \`${prefix}hunt settings\` allows the bot to automatically purchase and refill your ammo on your behalf.`);
   }
   await reply(out);
   const balance = db.cents(server.key, user.id);
@@ -170,26 +176,4 @@ async function outOfAmmo(gun, ammo, { prefix, user, server, db, track, reply }) 
   }
   track.lost('shop', ammo.price);
   return reply(`📦 I have automatically purchased more ammo for your ${gun.name} costing ${lost(ammo.price)}. You now have ${gained(db.cents(server.key, user.id))} left.`);
-}
-
-// `?hunt settings` lists them, `?hunt settings <name>` shows one,
-// `?hunt settings <name> auto|off` changes it (`on` works for auto).
-function settings(prefix, [name, value, ...extra], db, server, user) {
-  const mine = db.huntSettings(server.key, user.id);
-  const list = Object.entries(SETTINGS).map(([id, s]) =>
-    `\`${prefix}hunt settings ${id} auto|off\` (now ${mine.has(id) ? 'auto' : 'off'}) · ${s.description}`);
-  const menu = `⚙️ **Hunt settings**\n${list.join('\n')}`;
-  if (!name) return menu;
-  const id = matchAnswer(name, Object.keys(SETTINGS));
-  if (!id) return `There's no hunt setting called **${name}**.\n\n${menu}`;
-
-  const setting = SETTINGS[id];
-  const now = mine.has(id) ? 'auto' : 'off';
-  const other = now === 'auto' ? 'off' : 'auto';
-  if (!value) return `It's ${now}: ${setting[now](prefix)}. Change it with \`${prefix}hunt settings ${id} ${other}\`.`;
-  const want = !extra.length && matchAnswer(value, ['auto', 'off'], { on: 'auto' });
-  if (!want) return `Usage: \`${prefix}hunt settings ${id} auto|off\``;
-  return db.setHuntSetting(server.key, user.id, id, want === 'auto')
-    ? `✅ Saved: ${setting[want](prefix)}.`
-    : `Already ${want}: ${setting[want](prefix)}.`;
 }

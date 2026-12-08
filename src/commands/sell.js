@@ -3,18 +3,22 @@ import { findTool } from '../tools.js';
 import { TIERS, choose, describe } from '../storage.js';
 import { gained, lost } from '../colors.js';
 import { drawCharm, kickedIn } from '../charms.js';
-import { byline, ownerByline } from '../byline.js';
+import { settingsMenu } from '../settings.js';
 
-// ?sell settings: on/off choices saved on the seller's profile, all off by
-// default, each a toggle on one embed (owner's wording). Flipping one saves
-// it and tells the seller what it now does, in a message only they see.
-const SETTINGS = {
-  legendary: {
-    label: 'Legendaries',
-    description: 'Whether legendaries should be sold when running `sell all`',
-    flipped: (on) => `Legendaries will ${on ? 'now' : 'no longer'} be sold when running \`sell all\``,
+// ?sell settings: toggles saved on the seller's profile (src/settings.js;
+// owner's wording).
+const settings = settingsMenu({
+  title: 'Sell Settings',
+  settings: {
+    legendary: {
+      label: 'Legendaries',
+      description: 'Whether legendaries should be sold when running `sell all`',
+      flipped: (on) => `Legendaries will ${on ? 'now' : 'no longer'} be sold when running \`sell all\``,
+    },
   },
-};
+  get: (db, server, userId) => db.sellSettings(server, userId),
+  set: (db, server, userId, id, on) => db.setSellSetting(server, userId, id, on),
+});
 
 export default {
   name: 'sell',
@@ -24,41 +28,14 @@ export default {
   cooldown: 5_000,
   economy: true,
   // `?sell settings` takes nothing after it: anything typed there is ignored.
-  async run({ prefix, args, user, server, channel, db, track, reply, replyParts, notHere }) {
+  async run(ctx) {
+    const { prefix, args, user, server, db, track, reply, notHere } = ctx;
     if (!user) return notHere();
-    if (['settings', 'setting'].includes(args[0]?.toLowerCase())) {
-      return replyParts(settings(await byline(server.client, user, channel?.code), db.sellSettings(server.key, user.id)));
-    }
+    if (['settings', 'setting'].includes(args[0]?.toLowerCase())) return settings.show(ctx);
     return sellFrom('backpack', args, { prefix, user, server, db, track, reply });
   },
-  // A flip of one of its toggles (only its owner's get here, src/embeds.js).
-  async interact({ home, embed, interaction, db, edit, ephemeral }) {
-    const setting = SETTINGS[interaction.custom_id];
-    if (interaction.component_type !== 'toggle' || !setting) return;
-    const on = interaction.value === true;
-    db.setSellSetting(home.key, embed.user_id, interaction.custom_id, on);
-    const top = await ownerByline(home.client, embed);
-    await Promise.all([
-      edit(settings(top, db.sellSettings(home.key, embed.user_id))),
-      ephemeral({ embeds: [{ ...top, title: 'Success!', description: setting.flipped(on) }] }),
-    ]);
-  },
+  interact: (ctx) => settings.interact(ctx),
 };
-
-// The settings embed under its owner's picture and name (`top`, see
-// src/byline.js): a toggle per setting, then what it's for. `mine` is the
-// set of settings they have on.
-function settings(top, mine) {
-  const entries = Object.entries(SETTINGS);
-  return {
-    embeds: [{
-      ...top,
-      title: 'Sell Settings',
-      description: entries.map(([id, s]) => `{{${id}}} **${s.label}:** ${s.description}`).join('\n'),
-      widgets: entries.map(([id, s]) => ({ type: 'toggle', custom_id: id, checked: mine.has(id), label: s.label })),
-    }],
-  };
-}
 
 // ?sell (the Backpack) and ?safe sell (the safe) work the same way.
 export function sellFrom(place, args, { prefix, user, server, db, track, reply }) {
