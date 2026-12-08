@@ -1,15 +1,21 @@
 // The top-left corner of an embed about someone (?help, ?stats): their
-// picture and name, with the embed's stripe in the colour their name shows
-// in (none without a coloured role). The colour comes from the member list,
-// which is loaded first if they haven't been seen in it yet.
+// picture and name, with the embed's stripe in the colours their name shows
+// in (`colors`). The colours come from the member list, which is loaded
+// first if they haven't been seen in it yet.
 export async function byline(client, who, channelCode) {
   if (client.members.get(who.id)?.color === undefined) await client.loadOnline(channelCode);
   const known = client.members.get(who.id);
   const icon = picture(who.avatar ?? known?.avatar);
-  return {
-    author: { name: who.name, ...(icon && { icon_url: icon }) },
-    ...(Number.isInteger(known?.color) && { color: known.color }),
-  };
+  return { author: { name: who.name, ...(icon && { icon_url: icon }) }, ...colors(known) };
+}
+
+// Someone's name colours as Haven's embed and progress bar fields: `color`,
+// and `color2` too when it's a gradient (top to bottom on a stripe, left to
+// right on a bar). Nothing without a coloured role, so Haven uses the theme's.
+function colors(member) {
+  if (!Number.isInteger(member?.color)) return {};
+  const gradient = Number.isInteger(member.color2) && member.color2 !== member.color;
+  return { color: member.color, ...(gradient && { color2: member.color2 }) };
 }
 
 // The byline of whoever an embed (its row in the embeds table) belongs to,

@@ -21,12 +21,19 @@ const refusal = (reason) => Object.assign(new Error(reason), { reason });
 // everyone, so its echo of Havoc's own message can differ from what was sent.
 const unzw = (text) => String(text ?? '').replace(/\u200B/g, '');
 
-// The colour someone's name shows in, as a number: their member list role's
-// (Haven puts the role they picked for their name there), the first colour
-// of a gradient. Null without a coloured role.
-const roleColor = (role) => {
-  const hex = /^#?([0-9a-f]{6})$/i.exec(role?.color ?? '')?.[1];
-  return hex ? parseInt(hex, 16) : null;
+// A "#rrggbb" colour as a number, or null.
+const colorOf = (hex) => {
+  const rgb = /^#?([0-9a-f]{6})$/i.exec(hex ?? '')?.[1];
+  return rgb ? parseInt(rgb, 16) : null;
+};
+
+// The colours someone's name shows in, as numbers: their member list role's
+// (Haven puts the role they picked for their name there), with color2 the
+// end of a gradient. Both null without a coloured role, color2 without a
+// gradient.
+const roleColors = (role) => {
+  const color = colorOf(role?.color);
+  return { color, color2: color === null ? null : colorOf(role?.color2) };
 };
 
 export class HavenClient extends EventEmitter {
@@ -39,10 +46,10 @@ export class HavenClient extends EventEmitter {
     this.user = null;
     this.socket = null;
     this.retryTimer = null;
-    // Display name (lowercased) and id → { id, name, avatar, isGuest, color },
-    // filled from messages and member lists. isGuest and color (their name's,
-    // or null) are only known once the person has been seen in a member list
-    // (messages don't carry them).
+    // Display name (lowercased) and id → { id, name, avatar, isGuest, color,
+    // color2 }, filled from messages and member lists. isGuest and the colours
+    // (their name's, see roleColors) are only known once the person has been
+    // seen in a member list (messages don't carry them).
     this.members = new Map();
     // Server channels, code → { code, id, name }, and which of them are
     // forums; true once the list has arrived since connecting.
@@ -132,12 +139,12 @@ export class HavenClient extends EventEmitter {
 
     // Who is online in a channel. Haven leaves isGuest out when it is false.
     this.socket.on('online-users', ({ channelCode, users }) => {
-      for (const u of users || []) this.remember(u.id, u.username, u.avatar, !!u.isGuest, roleColor(u.role));
+      for (const u of users || []) this.remember(u.id, u.username, u.avatar, !!u.isGuest, roleColors(u.role));
       this.emit('members', channelCode);
     });
     // After a full list, changes come as just the people who changed.
     this.socket.on('online-users-delta', ({ upsert }) => {
-      for (const u of upsert || []) this.remember(u.id, u.username, u.avatar, !!u.isGuest, roleColor(u.role));
+      for (const u of upsert || []) this.remember(u.id, u.username, u.avatar, !!u.isGuest, roleColors(u.role));
     });
 
     // Everyone in a channel, offline too (what @mention autocomplete uses),
@@ -369,13 +376,14 @@ export class HavenClient extends EventEmitter {
     return r && this.dmChannels.has(r.data.code) ? r.data.code : null;
   }
 
-  // avatar: undefined = not known yet, null = has none.
-  remember(id, name, avatar, isGuest, color) {
+  // avatar: undefined = not known yet, null = has none. colors
+  // (roleColors) likewise: left out, the ones already known stay.
+  remember(id, name, avatar, isGuest, colors) {
     if (id == null || !name) return;
     const prev = this.members.get(id);
     const entry = {
       id, name, login: prev?.login, avatar: avatar !== undefined ? avatar : prev?.avatar,
-      isGuest: isGuest ?? prev?.isGuest, color: color !== undefined ? color : prev?.color,
+      isGuest: isGuest ?? prev?.isGuest, color: colors ? colors.color : prev?.color, color2: colors ? colors.color2 : prev?.color2,
     };
     this.members.set(id, entry);
     this.members.set(name.toLowerCase(), entry);

@@ -3,7 +3,7 @@ import { formatMoney } from '../items.js';
 import { KINDS, toolById, licenseById, wear, breakable } from '../tools.js';
 import { energyOf, waitFor } from '../energy.js';
 import { placeOf, safeOf, contents, worthOf } from '../storage.js';
-import { gained, lost, green, yellow, red, RARITY_KEY } from '../colors.js';
+import { gained, lost, RARITY_KEY } from '../colors.js';
 import { pocketContents } from '../charms.js';
 import { trophyCase } from '../trophies.js';
 import { STREAMS, TRACKING_START } from '../earnings.js';
@@ -13,6 +13,8 @@ import { byline } from '../byline.js';
 
 // The most text an embed holds (Haven's limit for its description).
 const EMBED_TEXT = 4096;
+// Where the energy bar sits in the text (a Haven progress bar widget).
+const ENERGY_BAR = '{{energy}}';
 
 export default {
   name: 'money',
@@ -39,24 +41,28 @@ export default {
     const linked = db.linkedTo(server.key, who.id);
     const header = source ? `🔗 Syncing profile data from ${names([source.to_server])}\n`
       : linked.length ? `🔗 Syncing profile data to ${names(linked.map((l) => l.server))}\n` : '';
-    // An embed under their picture and name (src/byline.js), or as text when
-    // it's too long for one, starting with whose it is when it isn't yours.
-    const show = async (text) => {
-      if (text.length > EMBED_TEXT) return reply((who === user ? '' : `🏦 **${who.name}**\n`) + text);
+    // An embed under their picture and name (src/byline.js), with the energy
+    // bar in their name colours like the stripe, or as text without the bar
+    // when it's too long for one, starting with whose it is when it isn't yours.
+    const show = async (text, bar) => {
+      if (text.length > EMBED_TEXT) return reply((who === user ? '' : `🏦 **${who.name}**\n`) + text.replace(`${ENERGY_BAR} `, ''));
       const top = await byline(server.client, who, server === home ? channel?.code : undefined);
-      return replyParts({ embeds: [{ ...top, description: text }] });
+      // The stripe's colours (left out when it has none, so the bar is the theme's).
+      const widgets = bar && [{ type: 'progress', custom_id: 'energy', value: bar.points, max: bar.max, color: top.color, color2: top.color2 }];
+      return replyParts({ embeds: [{ ...top, description: text, ...(widgets && { widgets }) }] });
     };
     if (extra) return show(header + earnings(db, server, who));
 
     const worth = worthOf(db, server.key, who.id);
     const crew = db.crew(server.key, who.id);
     const licenses = db.licenses(server.key, who.id).map((id) => licenseById.get(id)?.name).filter(Boolean);
+    const energy = energyOf(db, server.key, who.id);
     const overview = [
       '**Overview**',
       `💵 ${gained(db.cents(server.key, who.id))}`,
       ...(crew.length ? [`Balance after Payroll: ${afterPayroll(db.cents(server.key, who.id), crew)}`] : []),
       `Net Worth: ${gained(worth)}`,
-      energyLine(energyOf(db, server.key, who.id)),
+      energyLine(energy),
       `Privileges: ${licenses.length ? licenses.join(' · ') : 'None'}`,
       `Profile Settings: Gifts ${db.giftsOff(server.key, who.id) ? 'Off' : 'On'} · Auto-sell Legendaries ${db.sellSettings(server.key, who.id).has('legendary') ? 'On' : 'Off'} · Auto-buy Ammo ${db.huntSettings(server.key, who.id).has('ammo') ? 'On' : 'Off'}`,
     ];
@@ -86,7 +92,7 @@ export default {
     assets.push(`🍀 Pocket (${pocket.length}): ${pocketContents(pocket)}`);
     const trophies = trophyCase(db.trophies(server.key, who.id));
 
-    return show(`${header}${overview.join('\n')}${company(db, server.key, who.id, crew)}\n\n**Tools**\n${tools.length ? tools.join(' · ') : 'None'}\n\n${assets.join('\n')}\n\n**Trophies**\n${trophies || 'None'}\n\n${tips(prefix)}`);
+    return show(`${header}${overview.join('\n')}${company(db, server.key, who.id, crew)}\n\n**Tools**\n${tools.length ? tools.join(' · ') : 'None'}\n\n${assets.join('\n')}\n\n**Trophies**\n${trophies || 'None'}\n\n${tips(prefix)}`, energy);
   },
 };
 
@@ -122,16 +128,12 @@ const tips = (p) => [
   `\`${p}stats extra\` more fun numbers`,
 ].join('\n');
 
-// "⚡ Energy: ■□□□□□□□□□ 9/60 (Fully recovered at 3:42 PM)", as a Haven
+// "⚡ Energy: <bar> 9/60 (Fully recovered at 3:42 PM)", as a Haven
 // timestamp so everyone reads it in their own time zone; just the bar and
 // "60/60" when full. During an Energy Surge it also says when that ends.
-// The bar is 10 squares whatever the max, never rounded up so it only looks
-// full when it is: red under a quarter, yellow under half, green otherwise.
+// The bar is a Haven progress bar (ENERGY_BAR, filled in by show).
 function energyLine(bar) {
-  const share = bar.points / bar.max;
-  const filled = Math.min(10, Math.floor(share * 10));
-  const paint = share < 0.25 ? red : share < 0.5 ? yellow : green;
-  const meter = `${paint('■'.repeat(filled) + '□'.repeat(10 - filled))} ${bar.points}/${bar.max}`;
+  const meter = `${ENERGY_BAR} ${bar.points}/${bar.max}`;
   const surge = bar.surgeUntil ? ` · Energy Surge until <t:${Math.ceil(bar.surgeUntil / 1000)}:t>` : '';
   if (bar.points >= bar.max) return `⚡ Energy: ${meter}${surge}`;
   const ms = waitFor(bar, bar.max);
