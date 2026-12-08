@@ -5,9 +5,11 @@
 // A reminder pings its owner (not in a 1:1 DM, where the message itself
 // notifies), and for a day after it goes off it can be snoozed by its owner
 // with its buttons (reacting 1️⃣ 2️⃣ 3️⃣ in a DM, where Haven ignores
-// clicks), or with ?snooze.
+// clicks), or with ?snooze. While DMs are off (src/dms.js), one set in a DM
+// or group DM is dropped when it comes due, and can't be snoozed.
 import { byline } from './byline.js';
 import { greyed } from './embeds.js';
+import { DMS_ON } from './dms.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -172,8 +174,12 @@ export function createReminders({ db, servers, prefix }) {
 
   async function deliver(server, r) {
     const { client } = server;
+    if (r.place !== 'channel' && !DMS_ON) {
+      console.warn(`[${server.name}] Dropped reminder ${r.id}: it was set in a DM, and DMs are off.`);
+      return db.deleteReminder(r.id);
+    }
     let place = placeOf(client, r);
-    if (!place) {
+    if (!place && DMS_ON) {
       // The channel is gone, or Havoc can't see it any more: their DMs instead.
       const code = await client.openDm(r.user_id);
       place = code && { code, threadId: null, dm: client.dmChannels.get(code) };
@@ -202,8 +208,9 @@ export function createReminders({ db, servers, prefix }) {
 
   // Puts a reminder that went off back to waiting until `until`, and edits
   // its message to say so (an edit, so nobody is pinged again). False if it
-  // was already snoozed.
+  // was already snoozed, or went off in a DM while DMs are off.
   async function snooze(server, r, until) {
+    if (r.place !== 'channel' && !DMS_ON) return false;
     if (!db.snoozeReminder(r.id, until)) return false;
     run();
     if (r.sent_id) {

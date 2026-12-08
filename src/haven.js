@@ -4,6 +4,7 @@
 import { EventEmitter } from 'node:events';
 import { io } from 'socket.io-client';
 import { Encryption } from './encryption.js';
+import { DMS_ON } from './dms.js';
 
 // Haven drops an ordinary account's messages past 10 per 10 seconds, so
 // posts wait their turn instead: at most SEND_MAX per SEND_WINDOW, with a
@@ -125,7 +126,9 @@ export class HavenClient extends EventEmitter {
       this.addDm({ ...c, is_group: 1 });
       this.socket.emit('get-channels');
     });
-    this.socket.on('reactions-updated', (e) => this.emit('reactions', e));
+    this.socket.on('reactions-updated', (e) => {
+      if (DMS_ON || !this.dmChannels.has(e?.channelCode)) this.emit('reactions', e);
+    });
 
     // Who is online in a channel. Haven leaves isGuest out when it is false.
     this.socket.on('online-users', ({ channelCode, users }) => {
@@ -191,11 +194,13 @@ export class HavenClient extends EventEmitter {
   }
 
   // DM messages arrive encrypted and are opened first; one that can't be
-  // read (or, in a group, isn't properly signed) is dropped. `dm` is the
-  // DM it came from, or undefined in a server channel.
+  // read (or, in a group, isn't properly signed) is dropped, and so is every
+  // one while DMs are off (src/dms.js). `dm` is the DM it came from, or
+  // undefined in a server channel.
   async incoming(channelCode, message, threadId) {
     this.remember(message.user_id, message.username, message.avatar);
     const dm = this.dmChannels.get(channelCode);
+    if (dm && !DMS_ON) return;
     if (dm) {
       const content = await this.encryption.open(dm, message).catch((err) => {
         this.emit('warn', `couldn't open a message in DM ${channelCode}: ${err.message}`);
@@ -219,11 +224,12 @@ export class HavenClient extends EventEmitter {
 
   // Posts in the channel, or inside a topic/thread when threadId is set.
   // Silent unless `silent: false` (a ping that should notify). In a DM the
-  // text is encrypted first; if it can't be, it isn't sent.
+  // text is encrypted first; if it can't be (or DMs are off), it isn't sent.
   // Resolves true once it has gone out (it may wait its turn, see
   // SEND_MAX), or false when it wasn't sent.
   async post(channelCode, fields, { replyTo, threadId, silent = true } = {}) {
     const dm = this.dmChannels.get(channelCode);
+    if (dm && !DMS_ON) return false;
     if (dm) {
       try {
         fields = { ...fields, ...(await this.seal(dm, fields.content)) };
@@ -293,6 +299,7 @@ export class HavenClient extends EventEmitter {
   // false if it doesn't (e.g. the server took away editing own messages).
   async edit(channelCode, messageId, content) {
     const dm = this.dmChannels.get(channelCode);
+    if (dm && !DMS_ON) return false;
     if (dm) {
       try {
         ({ content } = await this.seal(dm, content));

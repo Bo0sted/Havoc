@@ -13,6 +13,7 @@
 // one, a bot has nobody to ask, so a change is accepted and written to the
 // key log (?keys), along with the keys Havoc makes itself.
 import { createHash } from 'node:crypto';
+import { DMS_ON } from './dms.js';
 
 const { subtle } = globalThis.crypto;
 const enc = new TextEncoder();
@@ -131,7 +132,8 @@ export class Encryption {
 
   // On every connect: publish Havoc's public keys where the server has
   // others (or none), join any groups it was invited to, and re-check the
-  // groups it knows, since events may have been missed while away.
+  // groups it knows, since events may have been missed while away (no
+  // groups while DMs are off, src/dms.js).
   async start() {
     // Keys pinned before the log listed first-seen keys go in it once, by
     // name, so it holds every key Havoc has accepted. Taken first, so a key
@@ -159,6 +161,7 @@ export class Encryption {
       if (!done) throw new Error("the server didn't take Havoc's signing key");
       replaced('signing', r.data.signingKey, signing.publicJwk);
     }
+    if (!DMS_ON) return;
     for (const group of this.groups.values()) group.ready = false;
     this.client.socket.emit('get-group-invites');
   }
@@ -171,7 +174,8 @@ export class Encryption {
 
   // Group events. Havoc joins every group it's invited to; a membership
   // change gets a new key (from whichever member gets there first), and a
-  // member who reset their keys gets the current one re-shared.
+  // member who reset their keys gets the current one re-shared. None of it
+  // while DMs are off: the other members' apps look after the keys.
   listen(socket) {
     const accept = (invite) => invite?.code && socket.emit('accept-group-dm', { code: invite.code });
     socket.on('public-key-result', (d) => {
@@ -179,6 +183,7 @@ export class Encryption {
       this.publicKeys.set(d.userId, d.jwk ?? null);
       this.noteKey(d.userId, 'encryption', d.jwk);
     });
+    if (!DMS_ON) return;
     socket.on('group-dm-invite', accept);
     socket.on('group-dm-invites', (d) => (d?.invites ?? []).forEach(accept));
     socket.on('group-dm-opened', (d) => this.ensure({ code: d.code, id: d.id }).catch((err) => this.warn(d.code, err)));
