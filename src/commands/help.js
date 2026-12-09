@@ -19,7 +19,7 @@ const sectionOf = (c) => (c.admin ? 'admin' : OWN_PAGE[c.name] ?? c.category);
 // The Economy page's headings and what goes under each, in order. An
 // economy command not named here goes under the last one, so none is left out.
 const ECONOMY_GROUPS = [
-  ['Money Making', ['fish', 'mine', 'hunt', 'daily', 'hangman', 'lottery']],
+  ['Money Making', ['fish', 'mine', 'hunt', 'daily', 'hangman', 'lottery', 'wtp']],
   ['Betting', ['wheel', 'bet']],
   ['Shop', ['shop', 'sell', 'value']],
   ['Extra', ['money', 'transactions', 'safe', 'give', 'charm', 'top', 'gdp']],

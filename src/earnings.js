@@ -15,6 +15,7 @@ export const STREAMS = {
   daily: { label: 'Daily', emoji: '💵' },
   lottery: { label: 'Lottery', emoji: '🎟️' },
   hangman: { label: 'Hangman', emoji: '🔤', lost: 'lost in penalties' },
+  wtp: { label: 'Who\'s That Pokémon', emoji: '🔴' },
   betting: { label: 'Betting', emoji: '🎲' },
   duels: { label: 'Duels', emoji: '⚔️' },
   promos: { label: 'Promos', emoji: '🎁' },

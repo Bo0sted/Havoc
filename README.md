@@ -14,6 +14,7 @@ any number of servers at once and answers messages that start with a prefix
 | `?money` / `?stats [@user]` | money, energy, licenses, crew, tools, Backpack and safe, yours or someone else's | 5sec |
 | `?safe` | move things between your Backpack and your safe, or sell from the safe | 5sec |
 | `?give <user> <amount>` / `?give <user> <item> [amount\|all]` (also `?zelle`) | give someone cash, or items from your Backpack; they get a ping | 5sec |
+| `?wtp` | Who's That Pokémon? Pick Easy, Medium or Hard, then name the Pokémon from its silhouette for $500, $1,000 or $2,500 (needs [pictures](#pictures)) | 5min after a miss, 10sec after a win |
 | `?blowup [@user]` | "explodes" a picture: the first attached image, else the named user's, else yours | 15sec |
 | `?ai [on\|off]` | AI mode for you on this server (see [AI mode](#ai-mode)) | 5sec |
 | `?id [@user]` | a Haven user id | 1hr |
@@ -69,10 +70,30 @@ needing a server.
 | `src/storage.js` | Backpack and safe space, choosing items by name, amount or tier |
 | `src/hospital.js`, `src/milestones.js` | hospital bills; economy command milestones |
 | `src/crew.js` | crew: catching alongside you, sharing the risk, wages and payday |
+| `src/pokedex.js`, `src/wtp-art.js`, `src/font.js`, `src/images.js` | `?wtp`: PokeAPI data kept on disk, its pictures (drawn with the font in `assets/wtp`), and the server for their links |
 | `src/members.js` | `@user` lookup shared by commands |
 | `src/commands/` | one file per command; `index.js` lists them |
 
-## AI mode
+## Pictures
+
+`?wtp`'s pictures are served by Havoc itself, so nothing is uploaded to
+Haven. Havoc listens on `127.0.0.1` at `IMAGES_PORT` (default 8787) and only
+answers `/wtp/<name>.jpg`. Put a reverse proxy in front of it with an https
+address the Haven servers can reach (Haven only shows https pictures and
+won't fetch from private addresses), and set that address as `IMAGES_URL`
+in `.env`. Without `IMAGES_URL`, `?wtp` says it isn't set up.
+
+Each game's silhouette gets a new random link that stops working when the
+game ends, and its file differs by a few random bytes, so neither the link
+nor the file says which Pokémon it is. A Pokémon's reveal has one link,
+named by a keyed hash (the key is made once, in `out/images.key`). Haven
+keeps its own copy of each picture it shows for up to 30 days.
+
+PokeAPI data and artwork are kept in `out/pokedex` for good. The drawn
+pictures are kept in `out/wtp/<look>`, where the look is a fingerprint of
+`assets/wtp` and the layout in `src/wtp-art.js`: change either and the old
+pictures are deleted at the next start and drawn again as Pokémon come up.
+
 
 `?ai on` puts someone in AI mode on that server. Havoc then answers them
 with an AI model running on the owner's PC whenever they @mention Havoc,

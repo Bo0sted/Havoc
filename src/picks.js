@@ -19,18 +19,32 @@ export function pickButtons(command, choices, { perRow = 5, style = () => 1 } = 
 }
 
 // Posts `parts` and waits up to `ms` for the player to click one of
-// `values`. Resolves with { pick, close }: the value picked (null when time
-// ran out), and close(parts) to grey the embed out showing `parts`. Null
-// when it never posted.
+// `values`. Resolves with { pick, show, again, close }: the value picked
+// (null when time ran out); show(parts) to change the embed; again(parts,
+// values, ms) to change it and wait for another pick the same way (?wtp
+// picks a mode, then a Pokémon); and close(parts) to grey the embed out
+// showing `parts`. Null when it never posted.
 export async function askPick({ server, embeds, replyParts }, parts, values, ms) {
   const messageId = await replyParts(parts, { status: MANUAL_TEMPORARY });
   if (!messageId) return null;
+  const row = { message_id: messageId };
   const key = `${server.key}\n${messageId}`;
-  const pick = await new Promise((resolve) => {
+  // Listening starts before anything is shown, so a quick click isn't missed.
+  const wait = (values, ms) => new Promise((resolve) => {
     const timer = setTimeout(() => resolve(null), ms);
     waiting.set(key, (value) => { if (values.includes(value)) { clearTimeout(timer); resolve(value); } });
   }).finally(() => waiting.delete(key));
-  return { pick, close: (last) => embeds.end(server, { message_id: messageId }, last) };
+  const show = (next) => embeds.edit(server, row, next);
+  return {
+    pick: await wait(values, ms),
+    show,
+    again: async (next, values, ms) => {
+      const pick = wait(values, ms);
+      await show(next);
+      return pick;
+    },
+    close: (last) => embeds.end(server, row, last),
+  };
 }
 
 // A picking command's `interact`: hands the click to the game waiting on it.

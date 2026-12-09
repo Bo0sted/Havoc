@@ -8,6 +8,8 @@ import { createCooldowns } from './cooldowns.js';
 import { createRouter } from './router.js';
 import commands from './commands/index.js';
 import { warmUp } from './wheel-gif.js';
+import { serveImages } from './images.js';
+import { sweep as sweepWtp } from './wtp-art.js';
 import { createReminders } from './reminders.js';
 import { createEmbeds } from './embeds.js';
 import { createAi } from './ai.js';
@@ -47,6 +49,15 @@ setInterval(() => embeds.sweep().catch((err) => console.error('[embeds] Sweep fa
 
 // Draws any wheel GIFs that aren't drawn yet, in the background (once; they're kept).
 warmUp(db).catch((err) => console.error('[wheel] Warm-up failed:', err));
+
+// ?wtp's pictures: served from here for the reverse proxy to make public
+// (src/images.js), and an older look's pictures deleted (src/wtp-art.js).
+serveImages({ url: process.env.IMAGES_URL, port: Number(process.env.IMAGES_PORT) || 8787 });
+try {
+  sweepWtp();
+} catch (err) {
+  console.error('[wtp] Clearing out old pictures failed:', err);
+}
 
 // Expired guest blocks, stale cooldowns and reminders too old to snooze
 // (their buttons greyed out first) are cleared out hourly.
