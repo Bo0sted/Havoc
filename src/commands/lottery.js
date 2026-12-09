@@ -18,7 +18,7 @@ const WORDS = [
 const CHOICES = 4;
 const TIME = 10_000;
 const WIN_COOLDOWN = 10_000; // a loss or timeout keeps the full cooldown below
-const BASE = 10_000; // $100, doubled for every win in a row before this one
+const BASE = 100_000; // $1,000, doubled for every win in a row before this one
 
 // crypto.randomInt draws from the OS's secure random source with no modulo
 // bias, so every word (and every winner) is exactly as likely as the next.
@@ -37,7 +37,7 @@ const pays = (streak) => BASE * 2 ** streak; // what the next win pays
 export default {
   name: 'lottery',
   category: 'economy',
-  description: 'pick the winning word out of 4 within 10 seconds; $100 a win, doubling for every win in a row',
+  description: 'pick the winning word out of 4 within 10 seconds; $1,000 a win, doubling for every win in a row',
   cooldown: 30 * 60_000,
   cooldownText: (wait) => `🎟️ Your next ticket is ready in ${wait}.`,
   economy: true,

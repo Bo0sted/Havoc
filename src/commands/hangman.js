@@ -5,7 +5,7 @@ import { WORDS } from '../words.js';
 import { green, red, lost } from '../colors.js';
 
 const SECONDS_PER_LETTER = 7; // one shared timer: 7s × the word's length
-const PER_LETTER = 10_000; // $100 per letter, and $100 off for each try used
+const PER_LETTER = 100_000; // $1,000 per letter, and $1,000 off for each try used
 const PENALTY = 0.1; // quitting or timing out costs 10% of the starting payout
 const WARN_AT = 15_000; // the message is refreshed with a warning at 15s left
 const WIN_COOLDOWN = 10_000;
@@ -14,7 +14,7 @@ const LOSS_COOLDOWN = 30_000;
 export default {
   name: 'hangman',
   category: 'economy',
-  description: 'guess a 5-8 letter word, one try per letter; pays $100 per letter, $100 less for each try used (`?quit` gives up)',
+  description: 'guess a 5-8 letter word, one try per letter; pays $1,000 per letter, $1,000 less for each try used (`?quit` gives up)',
   cooldown: LOSS_COOLDOWN,
   economy: true,
   async run({ cmd, prefix, user, server, db, cooldowns, track, awaitAnswer, replyEditable, reply, notHere }) {
