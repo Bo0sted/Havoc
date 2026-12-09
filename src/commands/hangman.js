@@ -3,11 +3,11 @@ import { formatMoney } from '../items.js';
 import { claimGame } from '../games.js';
 import { WORDS } from '../words.js';
 import { green, red, lost } from '../colors.js';
+import { byline } from '../byline.js';
 
 const SECONDS_PER_LETTER = 7; // one shared timer: 7s × the word's length
 const PER_LETTER = 100_000; // $1,000 per letter, and $1,000 off for each try used
 const PENALTY = 0.1; // quitting or timing out costs 10% of the starting payout
-const WARN_AT = 15_000; // the message is refreshed with a warning at 15s left
 const WIN_COOLDOWN = 10_000;
 const LOSS_COOLDOWN = 30_000;
 
@@ -17,12 +17,10 @@ export default {
   description: 'guess a 5-8 letter word, one try per letter; pays $1,000 per letter, $1,000 less for each try used (`?quit` gives up)',
   cooldown: LOSS_COOLDOWN,
   economy: true,
-  async run({ cmd, prefix, user, server, db, cooldowns, track, awaitAnswer, replyEditable, reply, notHere }) {
+  async run({ cmd, prefix, user, server, channel, db, cooldowns, track, awaitAnswer, replyEditableParts, reply, notHere }) {
     if (!user) return notHere();
     const release = claimGame(server.key, user.id);
     if (!release) return;
-    let done = false;
-    let warnTimer;
     try {
       const { word, category } = WORDS[randomInt(WORDS.length)];
       const len = word.length;
@@ -30,24 +28,32 @@ export default {
       shown[randomInt(len)] = true;
       const tried = new Set();
       const end = Date.now() + SECONDS_PER_LETTER * 1000 * len;
-      const endSecs = Math.floor(end / 1000);
       let used = 0;
-      let warned = false;
 
+      // An embed under the player's picture and name, with a countdown each
+      // viewer's app ticks down by itself; the result replaces it at the end.
+      const top = { ...(await byline(server.client, user, channel?.code)), title: 'Hangman' };
       const payout = () => (len - used) * PER_LETTER;
-      const render = () => [
-        `Guess the word: \`${[...word].map((c, i) => (shown[i] ? c : '_')).join(' ')}\``,
-        `${warned ? '⚠️ ' : ''}${len} letters · ${len - used} ${len - used === 1 ? 'try' : 'tries'} left · Payout: ${formatMoney(payout())} · Time's up <t:${endSecs}:R> (<t:${endSecs}:T>)`,
-        `Category: ${category}`,
-      ].join('\n');
+      const render = () => ({
+        embeds: [{
+          ...top,
+          description: [
+            `## \`${[...word].map((c, i) => (shown[i] ? c : '_')).join(' ')}\``,
+            `${len} letters · ${len - used} ${len - used === 1 ? 'try' : 'tries'} left · Payout: ${formatMoney(payout())}`,
+            `⏳ {{timer}}`,
+            `Category: ${category}`,
+          ].join('\n'),
+          widgets: [{ type: 'countdown', custom_id: 'timer', ends_at: new Date(end).toISOString() }],
+          footer: { text: `Type a letter or the whole word · ${prefix}quit gives up` },
+        }],
+      });
+      const result = (text) => ({ embeds: [{ ...top, description: text }] });
 
-      const edit = await replyEditable(render());
-      const left = end - Date.now();
-      if (left > WARN_AT) warnTimer = setTimeout(() => { if (!done) { warned = true; edit(render()); } }, left - WARN_AT);
+      const edit = await replyEditableParts(render());
 
       // An admin's ?cooldown override replaces these.
       const wait = (ms) => cooldowns.setRemaining(server.key, cmd, user.id, db.overrides(server.key).get(cmd.name) ?? ms);
-      const finish = (text, ms) => { done = true; wait(ms); return edit(text); };
+      const finish = (text, ms) => { wait(ms); return edit(result(text)); };
       const penalise = () => {
         const taken = db.takeUpTo(server.key, user.id, Math.round(len * PER_LETTER * PENALTY));
         track.lost('hangman', taken);
@@ -103,8 +109,6 @@ export default {
       }
       return finish(`Out of tries! The word was **${word}**.`, LOSS_COOLDOWN);
     } finally {
-      done = true;
-      clearTimeout(warnTimer);
       release();
     }
   },

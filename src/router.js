@@ -257,6 +257,17 @@ function output(home, { channelCode, message, threadId }, remoteName, prefix, po
       noted = true;
       return postParts({ content: note.trim(), ...parts }, opts);
     },
+    // replyEditable for embeds with nothing to click (so not kept live):
+    // resolves with edit(parts). If the edit can't happen, the new embeds are
+    // sent as a reply instead, unless they're only progress ({ quiet: true }).
+    replyEditableParts: async (parts) => {
+      noted = true;
+      const id = await postParts({ content: note.trim(), ...parts });
+      return async (next, { quiet = false } = {}) => {
+        if (id && (await home.client.editParts(id, next))) return;
+        if (!quiet) postParts({ content: note.trim(), ...next });
+      };
+    },
     replyImage: async (buffer, filename, mime) => {
       if (note && !noted) home.client.send(channelCode, note.trim(), where);
       noted = false;
