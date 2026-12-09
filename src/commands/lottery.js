@@ -3,7 +3,7 @@ import { formatMoney } from '../items.js';
 import { claimGame } from '../games.js';
 import { green } from '../colors.js';
 import { byline } from '../byline.js';
-import { MANUAL_TEMPORARY } from '../embeds.js';
+import { pickButtons, askPick, picked } from '../picks.js';
 
 // Simple, friendly nouns; each round shows CHOICES of them. The odds only
 // depend on CHOICES (1 in 4), never on how long this list is.
@@ -35,14 +35,10 @@ function draw() {
 
 const pays = (streak) => BASE * 2 ** streak; // what the next win pays
 
-// Rounds waiting on the player's click, by server and message.
-const rounds = new Map();
-
 const title = (word) => word[0].toUpperCase() + word.slice(1);
 // A button per word; once the round is over, the answer is green and a wrong pick red.
-const buttons = (shown, answer, guess) => [{ type: 1, components: shown.map((word) => ({
-  type: 2, style: !answer ? 1 : word === answer ? 3 : word === guess ? 4 : 2, label: title(word), custom_id: `lottery:${word}`,
-})) }];
+const buttons = (shown, answer, guess) => pickButtons('lottery', shown.map((word) => ({ value: word, label: title(word) })),
+  answer && { style: (word) => (word === answer ? 3 : word === guess ? 4 : 2) });
 
 export default {
   name: 'lottery',
@@ -59,7 +55,7 @@ export default {
       const { shown, answer } = draw();
       const streak = db.lotteryStreak(server.key, user.id);
       // An embed under the player's picture and name with a countdown, which
-      // waits on them (manual-temporary) until they pick or time runs out.
+      // waits on them until they pick or time runs out (src/picks.js).
       const top = { ...(await byline(server.client, user, channel?.code)), title: 'Lottery' };
       const description = [
         '## Pick the winning word!',
@@ -67,16 +63,11 @@ export default {
         '⏳ {{timer}}',
       ].join('\n');
       const widgets = [{ type: 'countdown', custom_id: 'timer', ends_at: new Date(Date.now() + TIME).toISOString() }];
-      const messageId = await replyParts({ embeds: [{ ...top, description, widgets }], components: buttons(shown) }, { status: MANUAL_TEMPORARY });
+      const asked = await askPick({ server, embeds, replyParts }, { embeds: [{ ...top, description, widgets }], components: buttons(shown) }, shown, TIME);
       // Never posted: nothing to play, so the ticket goes back.
-      if (!messageId) return cooldowns.setRemaining(server.key, cmd, user.id, 0);
-
-      const key = `${server.key}\n${messageId}`;
-      const guess = await new Promise((resolve) => {
-        const timer = setTimeout(() => resolve(null), TIME);
-        rounds.set(key, (word) => { if (shown.includes(word)) { clearTimeout(timer); resolve(word); } });
-      }).finally(() => rounds.delete(key));
-      const close = (text) => embeds.end(server, { message_id: messageId }, { embeds: [{ ...top, description: text }], components: buttons(shown, answer, guess) });
+      if (!asked) return cooldowns.setRemaining(server.key, cmd, user.id, 0);
+      const guess = asked.pick;
+      const close = (text) => asked.close({ embeds: [{ ...top, description: text }], components: buttons(shown, answer, guess) });
 
       if (guess === answer) {
         const cents = pays(streak);
@@ -96,7 +87,5 @@ export default {
       release();
     }
   },
-  interact({ home, interaction }) {
-    rounds.get(`${home.key}\n${interaction.message_id}`)?.(interaction.custom_id.split(':')[1]);
-  },
+  interact: picked,
 };

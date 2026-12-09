@@ -2,7 +2,8 @@ import { randomInt } from 'node:crypto';
 import { formatMoney } from '../items.js';
 import { claimGame } from '../games.js';
 import { findTarget } from '../members.js';
-import { matchAnswer, optionsLine } from '../answers.js';
+import { byline } from '../byline.js';
+import { pickButtons, askPick, picked } from '../picks.js';
 import { green, red, gained, lost } from '../colors.js';
 import { drawCharm, kickedIn, BET_CHARM_CAP } from '../charms.js';
 import { WHEELS } from '../wheel.js';
@@ -21,9 +22,9 @@ const GAMES = {
   coin: {
     chance: 1 / 2,
     odds: '1 in 2 to win · pays 2×',
+    title: 'Coin Flip',
     ask: 'Heads or tails?',
-    options: ['heads', 'tails'],
-    aliases: { h: 'heads', t: 'tails' },
+    choices: [{ value: 'heads', label: 'Heads', emoji: '🪙' }, { value: 'tails', label: 'Tails', emoji: '🪙' }],
     draw: () => ['heads', 'tails'][randomInt(2)],
     // [result, line]: result is 'win', 'lose' or 'tie'
     judge: (pick, mine) => [pick === mine ? 'win' : 'lose', `🪙 It's **${mine}**! You picked ${pick}.`],
@@ -33,9 +34,9 @@ const GAMES = {
   rps: {
     chance: 1 / 3,
     odds: '1 in 3 to win, 1 in 3 tie (wager back) · pays 2×',
+    title: 'Rock, Paper, Scissors',
     ask: 'Rock, paper, scissors and shoot.....',
-    options: ['rock', 'paper', 'scissors'],
-    aliases: { r: 'rock', p: 'paper', s: 'scissors', scissor: 'scissors' },
+    choices: [{ value: 'rock', label: 'Rock', emoji: '✊' }, { value: 'paper', label: 'Paper', emoji: '📄' }, { value: 'scissors', label: 'Scissors', emoji: '✂️' }],
     draw: () => ['rock', 'paper', 'scissors'][randomInt(3)],
     judge: (pick, mine) => {
       const icon = { rock: '✊', paper: '📄', scissors: '✂️' };
@@ -49,9 +50,10 @@ const GAMES = {
   dice: {
     chance: 1 / 6,
     odds: '1 in 6 to win · pays 6×',
+    title: 'Dice',
     ask: 'Pick a number from 1 to 6!',
-    options: ['1', '2', '3', '4', '5', '6'],
-    aliases: { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6' },
+    choices: ['1', '2', '3', '4', '5', '6'].map((n) => ({ value: n, label: n })),
+    perRow: 3,
     draw: () => String(randomInt(1, 7)),
     judge: (pick, mine) => [pick === mine ? 'win' : 'lose', `🎲 You picked **${pick}**, I rolled **${mine}**.`],
     pays: 6,
@@ -73,6 +75,8 @@ const LOOKUP = (name) => ({ name, cooldown: 5_000, cooldownText: (wait) => `One 
 const INFO = LOOKUP('bet info');
 const RECORD = LOOKUP('bet record');
 const LUCK_AFTER = 10; // answered bets before luck means anything
+// The pick's button once the game is over: green for a win, red for a loss, blue for a tie.
+const RESULT_STYLE = { win: 3, lose: 4, tie: 1 };
 
 // "$250", "250", "250.50", or all/max (their whole balance).
 export function parseAmount(text, balance) {
@@ -90,7 +94,7 @@ export default {
   cooldownText: (wait) => `Catch your breath! Your next bet is ready in ${wait}.`,
   economy: true,
   cooldownFor: (args) => (args[0]?.toLowerCase() === 'record' ? RECORD : ALIASES[args[0]?.toLowerCase()] && args.length === 2 ? null : INFO),
-  async run({ cmd, prefix, args, user, server, db, cooldowns, track, findMember, awaitAnswer, replyEditable, replyImageOnce, reply, notHere }) {
+  async run({ cmd, prefix, args, user, server, channel, db, cooldowns, track, embeds, findMember, replyParts, replyImageOnce, reply, notHere }) {
     if (args[0]?.toLowerCase() === 'record') return showRecord({ args: args.slice(1), user, server, db, findMember, reply, notHere });
     const name = ALIASES[args[0]?.toLowerCase()];
     if (!name || args.length !== 2) {
@@ -102,14 +106,15 @@ export default {
     const release = claimGame(server.key, user.id);
     if (!release) return;
     try {
-      return await play({ game, name, cmd, prefix, args, user, server, db, cooldowns, track, awaitAnswer, replyEditable, replyImageOnce, reply });
+      return await play({ game, name, cmd, prefix, args, user, server, channel, db, cooldowns, track, embeds, replyParts, replyImageOnce, reply });
     } finally {
       release();
     }
   },
+  interact: picked,
 };
 
-async function play({ game, name, cmd, prefix, args, user, server, db, cooldowns, track, awaitAnswer, replyEditable, replyImageOnce, reply }) {
+async function play({ game, name, cmd, prefix, args, user, server, channel, db, cooldowns, track, embeds, replyParts, replyImageOnce, reply }) {
   const balance = db.cents(server.key, user.id);
   const wager = parseAmount(args[1], balance);
   if (wager === null) return reply(`Usage: \`${prefix}bet ${name} <amount|all>\``);
@@ -143,18 +148,36 @@ async function play({ game, name, cmd, prefix, args, user, server, db, cooldowns
   try {
     if (game.spins) return await spin({ wager, settle, wait, cmd, cooldowns, user, server, db, replyImageOnce, reply });
     const mine = game.draw();
-    // Only the game and its choices while it's on: odds live in ?bet.
-    const edit = await replyEditable(`${game.ask} (waiting for your answer)\n${optionsLine(game.options)}`);
-    const answer = await awaitAnswer((text) => matchAnswer(text, game.options, game.aliases) !== null, TIME);
+    // An embed under the player's picture and name with the choices as
+    // buttons and a countdown (src/picks.js). Only the game while it's on: odds live in ?bet.
+    const top = { ...(await byline(server.client, user, channel?.code)), title: game.title };
+    const values = game.choices.map((c) => c.value);
+    const buttons = (style) => pickButtons('bet', game.choices, { perRow: game.perRow, style });
+    const description = [
+      `## ${game.ask}`,
+      `Wager: ${formatMoney(wager)} · Pays ${game.pays}×`,
+      '⏳ {{timer}}',
+    ].join('\n');
+    const widgets = [{ type: 'countdown', custom_id: 'timer', ends_at: new Date(Date.now() + TIME).toISOString() }];
+    const asked = await askPick({ server, embeds, replyParts }, { embeds: [{ ...top, description, widgets }], components: buttons() }, values, TIME);
+    // Never posted: nothing to play, so the wager goes back, and the cooldown too.
+    if (!asked) {
+      settle(wager);
+      return cooldowns.setRemaining(server.key, cmd, user.id, 0);
+    }
+    const close = (text, result) => asked.close({
+      embeds: [{ ...top, description: text }],
+      components: buttons((value) => (value === asked.pick ? RESULT_STYLE[result] : 2)),
+    });
 
-    if (answer === null) {
+    if (asked.pick === null) {
       const penalty = Math.max(1, Math.round(wager * TIMEOUT_PENALTY));
       const charmLine = settle(wager - penalty, 'timeout');
       wait(TIMEOUT_COOLDOWN);
-      return edit(`⌛ Timed out, bet cancelled. 5% penalty: ${red(`-${formatMoney(penalty)}`)}.${charmLine} You now have ${formatMoney(db.cents(server.key, user.id))}.`);
+      return close(`⌛ Timed out, bet cancelled. 5% penalty: ${red(`-${formatMoney(penalty)}`)}.${charmLine} You now have ${formatMoney(db.cents(server.key, user.id))}.`);
     }
 
-    const [result, line] = game.judge(matchAnswer(answer, game.options, game.aliases), mine);
+    const [result, line] = game.judge(asked.pick, mine);
     const back = result === 'win' ? wager * game.pays : result === 'tie' ? wager : 0;
     const charmLine = settle(back, result);
     wait(game.cooldown[result]);
@@ -163,7 +186,7 @@ async function play({ game, name, cmd, prefix, args, user, server, db, cooldowns
       tie: `It's a tie, your ${formatMoney(wager)} is back.`,
       lose: `Sorry, you lost ${lost(wager)}.`,
     }[result];
-    return edit(`${line} ${outcome}${charmLine} You now have ${formatMoney(db.cents(server.key, user.id))}.`);
+    return close(`${line} ${outcome}${charmLine} You now have ${formatMoney(db.cents(server.key, user.id))}.`, result);
   } catch (err) {
     // Something broke before the bet was settled: give the wager back.
     if (!settled) settle(wager);
