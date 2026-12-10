@@ -225,8 +225,8 @@ export function createAi({ db, prefix, commands, url }) {
 
   // Who Havoc is and how it behaves, for this person. A command they tried
   // is roasted, and a Havoc admin hears they should know better.
-  function persona(name, isAdmin, cmd, haven, game) {
-    const list = commands.filter((c) => !c.admin || isAdmin).map((c) => `${prefix}${c.name} · ${c.description}`).join('\n');
+  function persona(home, name, isAdmin, cmd, haven, game) {
+    const list = commands.filter((c) => (!c.admin || isAdmin) && (c.exists?.(home, { db, args: [], isAdmin }) ?? true)).map((c) => `${prefix}${c.name} · ${c.description}`).join('\n');
     const tried = cmd && `${name} just typed ${prefix}${cmd.name} (${cmd.description}). It didn't run, because they're in AI mode. Roast them for it${isAdmin ? ". They're a Havoc admin, so they of all people should know better: make it personal" : ''}, and tell them ${prefix}ai off brings their commands back.`;
     const perms = (r) => (r.permissions?.length ? r.permissions.join(', ') : 'no extra permissions');
     return [
@@ -376,7 +376,7 @@ export function createAi({ db, prefix, commands, url }) {
           {
             role: 'system',
             // A command they tried is only roasted, so it needs no game facts.
-            content: persona(message.username, isAdmin, cmd, await havenRoles(home, message, earlier),
+            content: persona(home, message.username, isAdmin, cmd, await havenRoles(home, message, earlier),
               cmd ? null : { rules: gameRules(home), stats: statsOf(home, message.user_id, message.username) }),
           },
           { role: 'user', content: await prompt(home, { channelCode, message }, earlier) },

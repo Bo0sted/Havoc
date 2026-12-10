@@ -175,7 +175,16 @@ export class HavenClient extends EventEmitter {
       this.incoming(channelCode, message, threadId);
     });
 
-    this.socket.on('message-edited', (e) => this.emit('edited', e?.messageId));
+    this.socket.on('message-edited', async (e) => {
+      this.emit('edited', e?.messageId);
+      // The new text for ?esnipe, opened first in a DM like a new message
+      // (and dropped unopened while DMs are off).
+      const dm = this.dmChannels.get(e?.channelCode);
+      if (dm && !DMS_ON) return;
+      const content = dm ? await this.encryption.open(dm, { id: e.messageId, user_id: e.userId, content: e.content }).catch(() => null) : e?.content;
+      if (typeof content === 'string') this.emit('text-edited', { ...e, content });
+    });
+    this.socket.on('message-deleted', (e) => { if (e?.messageId) this.emit('deleted', e); });
     this.socket.on('status-updated', (s) => this.emit('status', s));
     // A click on one of Havoc's buttons or a pick from its dropdowns.
     this.socket.on('bot-interaction', (e) => { if (e?.interaction?.custom_id) this.emit('interaction', e); });
@@ -566,11 +575,11 @@ export class HavenClient extends EventEmitter {
   }
 
   // Uploads an image through the same endpoint the web app uses and
-  // returns its /uploads/ path.
-  async upload(buffer, filename, mime) {
+  // returns its /uploads/ path. With `file`, any file (a video) instead.
+  async upload(buffer, filename, mime, { file = false } = {}) {
     const form = new FormData();
-    form.append('image', new Blob([buffer], { type: mime }), filename);
-    const res = await fetch(`${this.url}/api/upload`, {
+    form.append(file ? 'file' : 'image', new Blob([buffer], { type: mime }), filename);
+    const res = await fetch(`${this.url}/api/upload${file ? '-file' : ''}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${this.token}` },
       body: form,

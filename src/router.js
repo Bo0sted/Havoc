@@ -4,8 +4,9 @@
 //      channels still apply to non-admins; tried commands are logged 'denied').
 //      A purchase the AI offers, once they say yes, comes back through here
 //      as their ?shop command (`passthrough`), past this step
-//   1. unknown commands, admin commands from non-admins, and in DMs anything
-//      not made for DMs (`dm: true`) are ignored silently
+//   1. unknown commands (and ones switched off on this server, `exists`),
+//      admin commands from non-admins, and in DMs anything not made for DMs
+//      (`dm: true`) are ignored silently
 //   2. once a server has bot channels, non-admins are ignored everywhere else
 //      (DMs aside)
 //   3. someone a manual-temporary embed is waiting on (a duel) is told to
@@ -71,7 +72,10 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
     if (!passthrough && waiting.get(answerKey(home, channelCode, threadId, message.user_id))?.(text)) return;
     const prefixed = text.toLowerCase().startsWith(prefix.toLowerCase());
     const [word, ...args] = text.slice(prefix.length).trim().split(/\s+/);
-    const cmd = prefixed ? byName.get((word || '').toLowerCase()) : undefined;
+    const named = prefixed ? byName.get((word || '').toLowerCase()) : undefined;
+    // A command switched off on this server (?snipe while sniping is off)
+    // is unknown everywhere: no reply, no log, no AI mode, no cooldown.
+    const cmd = named && (named.exists?.(home, { db, args, isAdmin: home.admins.has(message.user_id) }) ?? true) ? named : undefined;
     if (!passthrough && !dm && cmd?.name !== 'ai' && ai.on(home, message.user_id) && (cmd || (await ai.calls(home, channelCode, message)))) {
       return converse(home, { channelCode, message, threadId, cmd });
     }
@@ -86,7 +90,8 @@ export function createRouter({ prefix, commands, servers, db, cooldowns, reminde
       name: message.username ?? '', command: cmd.name, text: dm ? word : text.slice(prefix.length).trim(), channelId: dm ? null : channel?.id ?? null, status,
     });
     if (dm && !cmd.dm) return log('denied');
-    if (cmd.admin && !isAdmin) return log('denied');
+    // A subcommand can be for admins only (e.g. ?snipe settings).
+    if ((cmd.admin || cmd.adminFor?.(args)) && !isAdmin) return log('denied');
     if (!isAdmin && !dm && !inBotChannel(home, channel)) return log('denied');
 
     const server = (isAdmin && cmd.name !== 'remote' && remotes.get(remoteKey(home, userId))) || home;

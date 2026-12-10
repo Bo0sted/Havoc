@@ -13,6 +13,7 @@ import { sweep as sweepWtp } from './wtp-art.js';
 import { createReminders } from './reminders.js';
 import { createEmbeds } from './embeds.js';
 import { createAi } from './ai.js';
+import * as snipes from './snipes.js';
 
 const PREFIX = process.env.PREFIX || 'h!';
 const DB_PATH = process.env.DB_PATH || new URL('../havoc.db', import.meta.url).pathname;
@@ -35,6 +36,8 @@ if (!servers.length) {
 }
 
 const db = openDb(DB_PATH);
+// ?snipe's saved messages and files from before this launch are wiped first.
+snipes.open();
 // Once: everyone already here starts their earnings at their net worth.
 db.seedEarnings(valueOf);
 const cooldowns = createCooldowns(db);
@@ -79,6 +82,13 @@ for (const server of servers) {
     server.client.on(name, (event) => { if (!event.dm && !event.message.ephemeral) ai.heard(server, { ...event, own }); });
   }
   server.client.on('message', (event) => router.handle(server, event));
+  // Messages, their edits and their files are saved to disk for ?snipe and
+  // ?esnipe (src/snipes.js), but only where an admin turned sniping on:
+  // elsewhere nothing is saved or downloaded at all.
+  const sniping = () => db.sniping(server.key);
+  server.client.on('message', (event) => { if (sniping()) snipes.keep(server, event); });
+  server.client.on('text-edited', (event) => { if (sniping()) snipes.edited(server, event); });
+  server.client.on('deleted', (event) => { if (sniping()) snipes.deleted(server, event); });
   server.client.on('interaction', (event) => router.interact(server, event));
   server.client.on('interaction', (event) => reminders.clicked(server, event).catch((err) => console.error(`[${server.name}] Snoozing by button failed:`, err)));
   // Reminders that came due while this server was out of reach go off once

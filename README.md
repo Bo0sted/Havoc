@@ -16,6 +16,9 @@ any number of servers at once and answers messages that start with a prefix
 | `?give <user> <amount>` / `?give <user> <item> [amount\|all]` (also `?zelle`) | give someone cash, or items from your Backpack; they get a ping | 5sec |
 | `?wtp` | Who's That Pokémon? Pick Easy, Medium or Hard, then name the Pokémon from its silhouette for $500, $1,000 or $2,500 (needs [pictures](#pictures)) | 5min after a miss, 10sec after a win |
 | `?blowup [@user]` | "explodes" a picture: the first attached image, else the named user's, else yours | 15sec |
+| `?snipe [user]` | the last deleted message where it's typed (a channel or a thread), or that person's, with its pictures and videos (up to 50 MB); whoever was sniped can reply `?snipe delete` to take it down. Only where an admin turned sniping on | 5sec |
+| `?esnipe [user]` | every version of the last edited message where it's typed, or that person's, as posted and after each edit; `?esnipe delete` like `?snipe delete`. Only where sniping is on | 5sec |
+| `?snipe settings` | **admin**: turns `?snipe` and `?esnipe` on or off for this server (the other one, while remote). Off by default, and while off Havoc keeps nothing for that server, no messages, no edits and no files, and the two commands don't exist there. Where it's on, messages, edits and attachments are saved to disk (`out/snipes`, never `havoc.db`) and removed once shown, 24 hours after they were posted, on every launch, and for the whole server the moment it's turned off | none |
 | `?ai [on\|off]` | AI mode for you on this server (see [AI mode](#ai-mode)) | 5sec |
 | `?id [@user]` | a Haven user id | 1hr |
 | `?cooldown` | **admin**: list cooldowns, `?cooldown <command> <X><sec\|min\|hr>` to override one on this server, `?cooldown reset <command>` to remove it | none |

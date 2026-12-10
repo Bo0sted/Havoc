@@ -28,7 +28,7 @@ export async function ownerByline(client, embed) {
 // A picture Haven takes in an embed, or null: one of its /uploads/ files or
 // an https link, as its own check has it. Haven refuses the whole message
 // over a picture it doesn't take, so anything else is left out.
-function picture(url) {
+export function picture(url) {
   if (typeof url !== 'string' || !url || url.length > 512) return null;
   if (url.startsWith('/uploads/')) {
     const parts = url.slice('/uploads/'.length).split('/');

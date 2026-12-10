@@ -21,6 +21,7 @@ const SCHEMA = `
     PRIMARY KEY (server, channel_id)
   );
   CREATE TABLE IF NOT EXISTS nsfw_servers (server TEXT NOT NULL PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS snipe_servers (server TEXT NOT NULL PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS ai_mode (
     server TEXT NOT NULL, user_id INTEGER NOT NULL,
     PRIMARY KEY (server, user_id)
@@ -266,6 +267,9 @@ export function openDb(path) {
     nsfw: q('SELECT 1 FROM nsfw_servers WHERE server = ?'),
     nsfwOn: q('INSERT OR IGNORE INTO nsfw_servers (server) VALUES (?)'),
     nsfwOff: q('DELETE FROM nsfw_servers WHERE server = ?'),
+    sniping: q('SELECT 1 FROM snipe_servers WHERE server = ?'),
+    snipingOn: q('INSERT OR IGNORE INTO snipe_servers (server) VALUES (?)'),
+    snipingOff: q('DELETE FROM snipe_servers WHERE server = ?'),
     aiMode: q('SELECT 1 FROM ai_mode WHERE server = ? AND user_id = ?'),
     aiModeOn: q('INSERT OR IGNORE INTO ai_mode (server, user_id) VALUES (?, ?)'),
     aiModeOff: q('DELETE FROM ai_mode WHERE server = ? AND user_id = ?'),
@@ -503,6 +507,11 @@ export function openDb(path) {
     nsfw: (server) => !!s.nsfw.get(server),
     // True when it changed (false if it was already that way).
     setNsfw: (server, on) => (on ? s.nsfwOn : s.nsfwOff).run(server).changes > 0,
+
+    // Whether an admin turned sniping on for a server (?snipe settings); off
+    // by default, and while off nothing is kept for ?snipe or ?esnipe.
+    sniping: (server) => !!s.sniping.get(server),
+    setSniping: (server, on) => (on ? s.snipingOn : s.snipingOff).run(server).changes > 0,
 
     // Whether someone turned AI mode on for themselves on a server (?ai on).
     aiMode: (server, userId) => !!s.aiMode.get(server, userId),
