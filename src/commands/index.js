@@ -50,5 +50,6 @@ import keys from './keys.js';
 import logs from './logs.js';
 import link from './link.js';
 import embeds from './embeds.js';
+import database from './database.js';
 
-export default [help, cat, dog, fox, duck, funfact, reddit, dadjoke, advice, pokemon, ai, fish, mine, hunt, crew, daily, wheel, lottery, hangman, wtp, money, charm, value, transactions, sell, safe, give, shop, top, gdp, bet, mp, blowup, snipe, esnipe, id, remind, snooze, cooldown, botchannel, nsfw, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, logs, embeds, link];
+export default [help, cat, dog, fox, duck, funfact, reddit, dadjoke, advice, pokemon, ai, fish, mine, hunt, crew, daily, wheel, lottery, hangman, wtp, money, charm, value, transactions, sell, safe, give, shop, top, gdp, bet, mp, blowup, snipe, esnipe, id, remind, snooze, cooldown, botchannel, nsfw, energy, remote, pfp, status, consoleCommand, deleteCommand, keys, logs, embeds, database, link];

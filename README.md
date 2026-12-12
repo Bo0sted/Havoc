@@ -24,6 +24,7 @@ any number of servers at once and answers messages that start with a prefix
 | `?cooldown` | **admin**: list cooldowns, `?cooldown <command> <X><sec\|min\|hr>` to override one on this server, `?cooldown reset <command>` to remove it | none |
 | `?remote [server]` | **admin**: run your commands as if on another server (replies still come here); alone, turns it off | none |
 | `?link <server>:<id> <server>:<id>` | **admin**: the first profile is linked to the second, its source, and uses the source's money, stuff and progress everywhere, `?gdp` and `?top` included (its own is kept for when the link goes; a source can have many linked profiles, but a linked profile has one source and can't be a source); `?link list`, `?link remove <server>:<id>` | none |
+| `?database` | **admin**: look through any server's data a table, a row and a value at a time, only visible to you. A short list of values (money, item counts, streaks, crew names and jobs and the like, in `src/database.js`) can be changed, each held to a strict rule; everything else is read-only, secrets and what people typed are hidden, and rows are never added or removed. A change only lands if the value is still what you were shown, after a backup of the whole database (`out/database-backups`, newest 5 kept), and is logged in the `database_edits` table | none |
 
 How it behaves:
 - Answers only in server channels (never DMs), in forum topics and threads
@@ -73,6 +74,7 @@ needing a server.
 | `src/storage.js` | Backpack and safe space, choosing items by name, amount or tier |
 | `src/hospital.js`, `src/milestones.js` | hospital bills; economy command milestones |
 | `src/crew.js` | crew: catching alongside you, sharing the risk, wages and payday |
+| `src/database.js` | `?database`: which tables are hidden, which values can be changed and each one's rule |
 | `src/pokedex.js`, `src/wtp-art.js`, `src/font.js`, `src/images.js` | `?wtp`: PokeAPI data kept on disk, its pictures (drawn with the font in `assets/wtp`), and the server for their links |
 | `src/members.js` | `@user` lookup shared by commands |
 | `src/commands/` | one file per command; `index.js` lists them |

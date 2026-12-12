@@ -1,6 +1,8 @@
 // Havoc's storage: one SQLite file, every row keyed by server (its name,
 // lowercased) and Haven user id, never by display name.
 import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { because, reason } from './reason.js';
 
 const SCHEMA = `
@@ -191,6 +193,11 @@ const SCHEMA = `
     reason TEXT, at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS transactions_owner ON transactions (server, user_id);
+  CREATE TABLE IF NOT EXISTS database_edits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    server TEXT NOT NULL, tbl TEXT NOT NULL, row_ref TEXT NOT NULL, col TEXT NOT NULL,
+    before TEXT, after TEXT, by_user INTEGER NOT NULL, at INTEGER NOT NULL
+  );
 `;
 
 // Columns added to a table after it first shipped: [table, column, definition].
@@ -418,6 +425,7 @@ export function openDb(path) {
     loggedPeople: q('SELECT user_id, name, MAX(id) AS last FROM command_log WHERE server = ? GROUP BY user_id'),
     loggedName: q('SELECT name FROM command_log WHERE server = ? AND user_id = ? ORDER BY id DESC LIMIT 1'),
     logCents: q('INSERT INTO transactions (server, user_id, cents, balance, reason, at) VALUES (?, ?, ?, ?, ?, ?)'),
+    logEdit: q('INSERT INTO database_edits (server, tbl, row_ref, col, before, after, by_user, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
     transactionCount: q('SELECT COUNT(*) AS n FROM transactions WHERE server = ? AND user_id = ?'),
     transactions: q('SELECT * FROM transactions WHERE server = ? AND user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?'),
   };
@@ -435,6 +443,112 @@ export function openDb(path) {
       throw err;
     }
   }
+
+  // ?database's reads and its one write. A table or column name only goes
+  // into a statement once it's been found in the schema itself (and only
+  // tables with a `server` column count), so nothing typed or clicked can
+  // name anything else; every value is a bound parameter. Rows are found by
+  // rowid and always by server too.
+  const browse = (() => {
+    const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    let tables = null;
+    // name → { name, columns: [{ name, type, pk }], order } for every table
+    // with a server column, read from the schema once (it never changes
+    // while Havoc runs). `order` lists rows by primary key, else by rowid.
+    const schema = () => {
+      if (tables) return tables;
+      tables = new Map();
+      const names = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
+      for (const name of names.filter((n) => IDENT.test(n))) {
+        const columns = db.prepare(`PRAGMA table_info("${name}")`).all()
+          .filter((c) => IDENT.test(c.name)).map((c) => ({ name: c.name, type: c.type, pk: c.pk }));
+        if (!columns.some((c) => c.name === 'server')) continue;
+        const keys = columns.filter((c) => c.pk && c.name !== 'server').sort((a, b) => a.pk - b.pk).map((c) => c.name);
+        tables.set(name, { name, columns, keys: columns.filter((c) => c.pk).map((c) => c.name), order: keys.length ? keys : ['rowid'] });
+      }
+      return tables;
+    };
+    const table = (name) => {
+      const t = schema().get(name);
+      if (!t) throw new Error(`no table ${name} with a server column`);
+      return t;
+    };
+    const column = (t, name) => {
+      if (!t.columns.some((c) => c.name === name)) throw new Error(`no column ${name} in ${t.name}`);
+      return name;
+    };
+    const quoted = (name) => (name === 'rowid' ? 'rowid' : `"${name}"`);
+    const cache = new Map();
+    const stmt = (sql) => {
+      if (!cache.has(sql)) cache.set(sql, db.prepare(sql));
+      return cache.get(sql);
+    };
+    // Order by `order` (column names, checked; "-name" for newest first),
+    // or the table's own.
+    const orderOf = (t, order) => (order?.length ? order : t.order)
+      .map((c) => (c.startsWith('-') ? `${quoted(column(t, c.slice(1)))} DESC` : quoted(c === 'rowid' ? c : column(t, c)))).join(', ');
+
+    // A full copy of the database before the first change since Havoc
+    // started, in database-backups beside it; the newest BACKUPS are kept.
+    // Throws if it can't be made, so nothing is changed without one.
+    const BACKUPS = 5;
+    let backedUp = false;
+    const backup = () => {
+      if (backedUp || !path || path === ':memory:') return;
+      const dir = join(dirname(path), 'out', 'database-backups');
+      mkdirSync(dir, { recursive: true });
+      db.prepare('VACUUM INTO ?').run(join(dir, `havoc-${new Date().toISOString().replace(/[:.]/g, '-')}.db`));
+      const old = readdirSync(dir).filter((f) => /^havoc-.*\.db$/.test(f)).sort().slice(0, -BACKUPS);
+      for (const f of old) rmSync(join(dir, f), { force: true });
+      backedUp = true;
+    };
+
+    return {
+      // Every table with a server column, by name: { name, columns, keys }.
+      tables: () => [...schema().values()],
+      table: (name) => schema().get(name) ?? null,
+      count: (name, server) => stmt(`SELECT COUNT(*) AS n FROM "${table(name).name}" WHERE server = ?`).get(server).n,
+      // `limit` rows from `offset`, each with its rowid as _rowid.
+      rows: (name, server, limit, offset, order) => {
+        const t = table(name);
+        return stmt(`SELECT rowid AS _rowid, * FROM "${t.name}" WHERE server = ? ORDER BY ${orderOf(t, order)} LIMIT ? OFFSET ?`).all(server, limit, offset);
+      },
+      // Where a row comes in that order (0 for the first), for its page.
+      position: (name, server, rowid, order) => {
+        const t = table(name);
+        const all = stmt(`SELECT rowid AS _rowid FROM "${t.name}" WHERE server = ? ORDER BY ${orderOf(t, order)}`).all(server);
+        return Math.max(0, all.findIndex((r) => r._rowid === rowid));
+      },
+      row: (name, server, rowid) => stmt(`SELECT rowid AS _rowid, * FROM "${table(name).name}" WHERE server = ? AND rowid = ?`).get(server, rowid) ?? null,
+      // Whether another row sharing `scope`'s columns with `row` already has
+      // `value` in `col` (text, any case).
+      taken: (name, col, scope, row, value) => {
+        const t = table(name);
+        const where = scope.map((c) => `${quoted(column(t, c))} = ?`).join(' AND ');
+        return !!stmt(`SELECT 1 FROM "${t.name}" WHERE ${where} AND lower(${quoted(column(t, col))}) = lower(?) AND rowid != ?`)
+          .get(...scope.map((c) => row[c]), value, row._rowid);
+      },
+      // Sets `col` to `after` in one row, only if it's still `before`: true
+      // if it changed, false (and nothing changed) if the row is gone or the
+      // value moved on meanwhile. Logged in database_edits with who did it;
+      // a wallet's change goes in its ?transactions too. Never a key column.
+      edit: ({ name, server, rowid, col, before, after, by }) => {
+        const t = table(name);
+        column(t, col);
+        if (col === 'server' || t.keys.includes(col)) throw new Error(`${name}.${col} is a key and can't be changed`);
+        backup();
+        return atomic(() => {
+          const changed = stmt(`UPDATE "${t.name}" SET "${col}" = ? WHERE server = ? AND rowid = ? AND "${col}" IS ?`).run(after, server, rowid, before).changes;
+          if (changed !== 1) return false;
+          const row = stmt(`SELECT * FROM "${t.name}" WHERE rowid = ?`).get(rowid);
+          const ref = JSON.stringify(Object.fromEntries((t.keys.length ? t.keys : ['rowid']).map((k) => [k, k === 'rowid' ? rowid : row[k]])));
+          s.logEdit.run(server, t.name, ref, col, JSON.stringify(before), JSON.stringify(after), by, Date.now());
+          if (t.name === 'wallets' && col === 'cents') s.logCents.run(server, row.user_id, after - before, after, reason(), Date.now());
+          return true;
+        });
+      },
+    };
+  })();
 
   // Every change to a wallet goes through these two, which log it for
   // ?transactions with the balance after it and why (src/reason.js), in the
@@ -969,6 +1083,10 @@ export function openDb(path) {
       (limit, offset) => s.transactions.all(server, userId, limit, offset)),
 
     close: () => db.close(),
+
+    // ?database (src/database.js): any table with a `server` column, read
+    // one server's rows at a time, and one value in one row changed.
+    browse,
   };
 
   // ?link only applies to economy commands: the router gives them this
