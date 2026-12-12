@@ -263,7 +263,7 @@ function cantHire(prefix, db, server, userId, job) {
 // price, wage and how far from being the boss, a dropdown of the jobs, and
 // Hire, greyed out while they can't.
 function hireView(prefix, db, server, userId, top, job) {
-  const { label, emoji, noun, comp, start } = JOBS[job];
+  const { label, emoji, noun, start } = JOBS[job];
   const { outfit, room, mates, ready } = jobCrew(db, server, userId, job);
   const cost = hirePrice(mates.length);
   const why = cantHire(prefix, db, server, userId, job);
@@ -278,7 +278,7 @@ function hireView(prefix, db, server, userId, top, job) {
         `${outfit?.name ?? capital(start)} · ${mates.length}/${room === Infinity ? '∞' : room} ${noun}s`,
         '',
         why ?? `Hiring a ${noun} costs ${formatMoney(cost)}.`,
-        `Their wage is ${wageLine} (+${comp}% workers' comp), paid every payday.`,
+        `They take ${wageLine(job)}, paid every payday.`,
         toBoss <= 0 ? "🧢 You're the boss here: you can't get hurt on the job." : `🧢 ${toBoss} more able to work and you're the boss: you can't get hurt ${label.toLowerCase()}.`,
       ].join('\n'),
       footer: { text: 'Pick a job, then press Hire and name them (one word)' },
@@ -292,7 +292,7 @@ function hireView(prefix, db, server, userId, top, job) {
 
 // The hire, said on the embed it was made from, and whether it made them the boss.
 function hiredEmbed(top, job, name, price, before) {
-  const { label, noun, comp } = JOBS[job];
+  const { label, noun } = JOBS[job];
   const boss = before.ready < BOSS && before.ready + 1 >= BOSS
     ? `\n🧢 That's ${BOSS} able to work: you're the boss now, so you can't get hurt ${label.toLowerCase()} while they're all able to work.`
     : '';
@@ -300,7 +300,7 @@ function hiredEmbed(top, job, name, price, before) {
   return {
     ...top,
     title: '👷 Hired!',
-    description: `**${name}** has been hired as a ${noun} for ${lost(price)}. ${label} crew: ${count}.\nTheir wage is ${wageLine} (+${comp}% workers' comp), paid every payday.${boss}`,
+    description: `**${name}** has been hired as a ${noun} for ${lost(price)}. ${label} crew: ${count}.\nThey take ${wageLine(job)}, paid every payday.${boss}`,
   };
 }
 
@@ -325,12 +325,12 @@ function overview({ prefix, user, server, db }) {
   const now = Date.now();
   const crew = db.crew(server.key, user.id);
   const relief = db.relief(server.key, user.id);
-  const sections = Object.entries(JOBS).map(([job, { label, emoji, noun, start, comp }]) => {
+  const sections = Object.entries(JOBS).map(([job, { label, emoji, noun, start }]) => {
     const { outfit, room } = outfitOf(db, server.key, user.id, job);
     const mine = crew.filter((c) => c.job === job);
     const ready = mine.filter((c) => c.hurt_until <= now && !offShift(relief, c)).length;
     const where = outfit?.name ?? start[0].toUpperCase() + start.slice(1);
-    const lines = [`${emoji} **${label}** · ${where} (${mine.length}/${room === Infinity ? '∞' : room} ${noun}s) · ${wageLine} each (+${comp}% workers' comp)`];
+    const lines = [`${emoji} **${label}** · ${where} (${mine.length}/${room === Infinity ? '∞' : room} ${noun}s) · ${wageLine(job)}`];
     if (mine.length) lines.push(mine.map((c) => (c.hurt_until > now ? `${c.name} (hurt, back <t:${stamp(c.hurt_until)}:R>)` : offShift(relief, c) ? `${c.name} (off for overtime)` : c.name)).join(' · '));
     if (ready >= BOSS) lines.push("🧢 You're the boss here: you can't get hurt on the job.");
     lines.push(mine.length < room ? `Next hire: ${formatMoney(hirePrice(mine.length))}` : `Full: a bigger ${KINDS[JOBS[job].kind].noun} from \`${prefix}shop\` has room for more.`);

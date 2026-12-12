@@ -41,7 +41,8 @@ export const JOBS = {
 };
 // A crewmate's wage for one trip: this share of what they kept for you.
 const SHARE = 0.4;
-export const wageLine = `${SHARE * 100}% of what they catch`;
+// What a job's crew really cost, as a share of their catch with workers' comp on top.
+export const wageLine = (job) => `${Math.round(SHARE * (100 + JOBS[job].comp))}% of what they catch (workers' comp included)`;
 
 export const jobOf = (from) => (from.startsWith('hunt') ? 'hunt' : from);
 
