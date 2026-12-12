@@ -8,14 +8,14 @@
 // on the trip. With BOSS or more crew able to work you stay back and run
 // things, so only they can get hurt. A hurt crewmate is out for HURT, and
 // workers' comp pays their bill.
-// Crew are paid a flat wage for every trip they work (about 40% of an
-// average catch), plus workers' comp on top by how dangerous the job is. It
-// adds up until payday, 6 hours after the first trip since the last one,
-// and is collected like a hospital bill on the next economy command. It can
-// be paid early in cash (?crew payroll), but the pay period keeps running,
-// so overtime only resets on payday. Past a SHIFT of trips in a pay period a
-// crewmate is on overtime, unless relief is on (?crew overtime on): then
-// they sit out until payday instead.
+// Crew are paid a cut of what they keep for you on every trip they work,
+// so a trip with nothing kept costs nothing, plus workers' comp on top by
+// how dangerous the job is. It adds up until payday, 6 hours after the
+// first trip since the last one, and is collected like a hospital bill on
+// the next economy command. It can be paid early in cash (?crew payroll),
+// but the pay period keeps running, so overtime only resets on payday. Past
+// a SHIFT of trips in a pay period a crewmate is on overtime, unless relief
+// is on (?crew overtime on): then they sit out until payday instead.
 import { randomInt } from 'node:crypto';
 import { toolById, rankOf } from './tools.js';
 import { rollTier, pick, foundLine } from './gather.js';
@@ -39,13 +39,11 @@ export const JOBS = {
   mine: { label: 'Mining', emoji: '⛏️', noun: 'miner', kind: 'mine_site', comp: 15, start: 'roadside rocks' },
   hunt: { label: 'Hunting', emoji: '🔫', noun: 'hunting guide', kind: 'land', comp: 25, start: 'public land' },
 };
-// A crewmate's wage for one trip, in cents, by what the trip was.
-export const WAGES = { fish: 8_500, mine: 19_000, hunt_small: 21_000, hunt_big: 43_000 };
-const PER = { fish: 'a cast', mine: 'a swing', hunt_small: 'a small game hunt', hunt_big: 'a big game hunt' };
+// A crewmate's wage for one trip: this share of what they kept for you.
+const SHARE = 0.4;
+export const wageLine = `${SHARE * 100}% of what they catch`;
 
 export const jobOf = (from) => (from.startsWith('hunt') ? 'hunt' : from);
-export const wageLine = (job) => Object.keys(WAGES).filter((from) => jobOf(from) === job)
-  .map((from) => `${formatMoney(WAGES[from])} ${PER[from]}`).join(', ');
 
 // The first hire in a job is $5,000 and each one after costs 50% more.
 export const hirePrice = (hired) => Math.round(5_000 * 1.5 ** hired) * 100;
@@ -145,7 +143,10 @@ export function crewTrip(db, server, userId, party, { energy, stream, emoji, ver
 
   const caught = new Map();
   for (const { mate, item } of kept) caught.set(mate.id, (caught.get(mate.id) ?? 0) + item.price);
-  const pay = ready.map((c) => ({ id: c.id, wage: Math.round(WAGES[from] * (c.energy >= SHIFT ? OVERTIME : 1)), caught: caught.get(c.id) ?? 0 }));
+  const pay = ready.map((c) => {
+    const got = caught.get(c.id) ?? 0;
+    return { id: c.id, wage: Math.round(got * SHARE * (c.energy >= SHIFT ? OVERTIME : 1)), caught: got };
+  });
   db.crewWorked(server, userId, pay, energy, now, hurt && { id: hurt.id, until: now + heal });
 
   // Epics and legendaries get their own line; everything else is summed up.

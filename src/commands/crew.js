@@ -278,7 +278,7 @@ function hireView(prefix, db, server, userId, top, job) {
         `${outfit?.name ?? capital(start)} · ${mates.length}/${room === Infinity ? '∞' : room} ${noun}s`,
         '',
         why ?? `Hiring a ${noun} costs ${formatMoney(cost)}.`,
-        `Their wage is ${wageLine(job)} (+${comp}% workers' comp), paid every payday.`,
+        `Their wage is ${wageLine} (+${comp}% workers' comp), paid every payday.`,
         toBoss <= 0 ? "🧢 You're the boss here: you can't get hurt on the job." : `🧢 ${toBoss} more able to work and you're the boss: you can't get hurt ${label.toLowerCase()}.`,
       ].join('\n'),
       footer: { text: 'Pick a job, then press Hire and name them (one word)' },
@@ -300,7 +300,7 @@ function hiredEmbed(top, job, name, price, before) {
   return {
     ...top,
     title: '👷 Hired!',
-    description: `**${name}** has been hired as a ${noun} for ${lost(price)}. ${label} crew: ${count}.\nTheir wage is ${wageLine(job)} (+${comp}% workers' comp), paid every payday.${boss}`,
+    description: `**${name}** has been hired as a ${noun} for ${lost(price)}. ${label} crew: ${count}.\nTheir wage is ${wageLine} (+${comp}% workers' comp), paid every payday.${boss}`,
   };
 }
 
@@ -330,7 +330,7 @@ function overview({ prefix, user, server, db }) {
     const mine = crew.filter((c) => c.job === job);
     const ready = mine.filter((c) => c.hurt_until <= now && !offShift(relief, c)).length;
     const where = outfit?.name ?? start[0].toUpperCase() + start.slice(1);
-    const lines = [`${emoji} **${label}** · ${where} (${mine.length}/${room === Infinity ? '∞' : room} ${noun}s) · ${wageLine(job)} each (+${comp}% workers' comp)`];
+    const lines = [`${emoji} **${label}** · ${where} (${mine.length}/${room === Infinity ? '∞' : room} ${noun}s) · ${wageLine} each (+${comp}% workers' comp)`];
     if (mine.length) lines.push(mine.map((c) => (c.hurt_until > now ? `${c.name} (hurt, back <t:${stamp(c.hurt_until)}:R>)` : offShift(relief, c) ? `${c.name} (off for overtime)` : c.name)).join(' · '));
     if (ready >= BOSS) lines.push("🧢 You're the boss here: you can't get hurt on the job.");
     lines.push(mine.length < room ? `Next hire: ${formatMoney(hirePrice(mine.length))}` : `Full: a bigger ${KINDS[JOBS[job].kind].noun} from \`${prefix}shop\` has room for more.`);
