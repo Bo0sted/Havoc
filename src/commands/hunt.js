@@ -11,7 +11,8 @@ import { formatMoney } from '../items.js';
 import { gained, lost } from '../colors.js';
 import { settingsMenu } from '../settings.js';
 
-// ?hunt settings: toggles saved on the hunter's profile (src/settings.js).
+// ?hunt settings: toggles and the preferred hunt, saved on the hunter's
+// profile (src/settings.js).
 const settings = settingsMenu({
   title: 'Hunt Settings',
   settings: {
@@ -23,6 +24,17 @@ const settings = settingsMenu({
   },
   get: (db, server, userId) => db.huntSettings(server, userId),
   set: (db, server, userId, id, on) => db.setHuntSetting(server, userId, id, on),
+  choices: {
+    preferred: {
+      label: 'Preferred Hunt',
+      description: 'Which hunt to go on when running `hunt` on its own',
+      placeholder: 'Not set',
+      options: { small: 'Small game', big: 'Big game' },
+      picked: (mode) => `Running \`hunt\` on its own will now hunt ${MODES[mode].game}`,
+    },
+  },
+  getChoices: (db, server, userId) => ({ preferred: db.huntPreference(server, userId) }),
+  setChoice: (db, server, userId, id, mode) => db.setHuntPreference(server, userId, mode),
 });
 
 // The riskiest jobs, and the best paid: a Hunting License, a gun and 1
@@ -93,8 +105,8 @@ const NO_GUN = [
 export default {
   name: 'hunt',
   category: 'economy',
-  usage: ['small', 'big', 'settings'],
-  description: 'go hunting (needs a Hunting License, a gun and ammo from the shop): small game takes any gun and 2 energy, big game a shotgun or better and 3 energy, with the biggest risk of the hospital; `settings` can buy ammo for you when you run out',
+  usage: ['', 'small', 'big', 'settings'],
+  description: 'go hunting (needs a Hunting License, a gun and ammo from the shop): small game takes any gun and 2 energy, big game a shotgun or better and 3 energy, with the biggest risk of the hospital; on its own it goes on your preferred hunt; `settings` picks that and can buy ammo for you when you run out',
   // Per mode, for ?energy.
   energies: { small: MODES.small.energy, big: MODES.big.energy },
   cooldown: 5_000,
@@ -102,64 +114,79 @@ export default {
   cooldownText: (wait) => `🔫 You're still reloading. Try again in ${wait}.`,
   // `?hunt settings` takes nothing after it: anything typed there is ignored.
   async run(ctx) {
-    const { prefix, args, user, server, db, track, reply, notHere } = ctx;
+    const { prefix, args, user, server, db, reply, ping, notHere } = ctx;
     if (['settings', 'setting'].includes(args[0]?.toLowerCase())) return user ? settings.show(ctx) : notHere();
+    if (!args.length) {
+      if (!user) return notHere();
+      const preferred = db.huntPreference(server.key, user.id);
+      if (!preferred) return reply(`🔫 You haven't picked a preferred hunt yet. Pick one in \`${prefix}hunt settings\`, or type \`${prefix}hunt small\` or \`${prefix}hunt big\`.`);
+      return hunt(MODES[preferred], ctx);
+    }
     const mode = MODES[matchAnswer(args.join(' '), Object.keys(MODES))];
-    if (!mode) return reply(`Usage: \`${prefix}hunt small\` (any gun, 2 energy) or \`${prefix}hunt big\` (a shotgun or better, 3 energy)`);
+    if (!mode) return reply(`Usage: \`${prefix}hunt small\` (any gun, 2 energy), \`${prefix}hunt big\` (a shotgun or better, 3 energy), or \`${prefix}hunt\` for your preferred hunt (pick it in \`${prefix}hunt settings\`)`);
     if (!user) return notHere();
-
-    const licenses = db.licenses(server.key, user.id);
-    if (!licenses.includes('hunting_license')) return reply(`🚔 A game warden stopped you. You need a Hunting License: check \`${prefix}shop\`.`);
-    const gun = toolById.get(db.tool(server.key, user.id, 'gun')?.item);
-    if (!gun) {
-      const license = licenses.includes('gun_license') ? '' : ' (and a Gun License to buy one)';
-      return reply(`🔫 ${pick(NO_GUN)}\nYou need a gun${license}. Check \`${prefix}shop\`.`);
+    await hunt(mode, ctx);
+    // Once per hunter who hasn't picked one: the preferred hunt exists.
+    if (!db.huntPreference(server.key, user.id) && db.noticeOnce(server.key, user.id, 'hunt_preference')) {
+      await ping(user, (mention) => `${mention}, you can now pick a Preferred Hunt in \`${prefix}hunt settings\`, then just type \`${prefix}hunt\` to go on it.`);
     }
-    if (mode === MODES.big && !gun.big) return reply(`🔫 Your ${gun.name} is too small for big game. That takes a shotgun or better: check \`${prefix}shop\`.`);
-    const ammo = ammoById.get(gun.ammo);
-    if (!db.ammo(server.key, user.id).get(ammo.id)) return outOfAmmo(gun, ammo, { prefix, user, server, db, track, reply });
-    const full = backpackFull(prefix, db, server.key, user.id);
-    if (full) return reply(full);
-
-    const bar = energyOf(db, server.key, user.id);
-    if (bar.points < mode.energy) {
-      return reply(`😮‍💨 You're exhausted. Hunting ${mode.game} takes ${mode.energy} energy and you have ${bar.points}. Enough in ${formatWait(waitFor(bar, mode.energy))}, or recover faster in \`${prefix}shop\`.`);
-    }
-    // One charm may fire; it's only used up once the hunt really happens.
-    const { used, space } = placeOf(db, server.key, user.id, 'backpack');
-    const drawn = drawCharm(db, server.key, user.id, { use: mode.from, room: space - used });
-    const charm = drawn?.charm;
-    if (!spend(db, server.key, user.id, charmedCost(charm, mode.energy, bar.points))) return reply("😮‍💨 You're exhausted.");
-    drawn?.use();
-    db.useAmmo(server.key, user.id, ammo.id);
-    const charmed = charm ? `${kickedIn(charm)}\n` : '';
-
-    const party = partyFor(db, server.key, user.id, mode.from, mode.tiers(gun));
-    const found = charmedCatch(charm, party.yours, mode.from);
-    let lines;
-    if (!found.length) {
-      lines = [`🔫 ${pick(mode.misses)}`];
-    } else if (found[0].tier === 'hospital') {
-      // Friday the 13th comes from ?wheel, so it bills like the wheel's own
-      // hospital (capped), not a hunt's, or it could cost a rich hunter far
-      // more than the paid wheel can ever pay out.
-      const bill = charm?.id === 'friday_the_13th'
-        ? hospitalize(db, server.key, user.id, 1, WHEEL_BRACKETS)
-        : hospitalize(db, server.key, user.id);
-      track.lost('hunting', bill.bill - bill.forgiven);
-      lines = [`🏥 ${pick(mode.hurt)} ${billLine(bill)}`];
-    } else {
-      for (const item of found) {
-        db.addItem(server.key, user.id, item.id);
-        track.earned('hunting', item.price);
-      }
-      lines = found.map((item) => foundLine('🔫', user.name, 'bagged', item));
-    }
-    lines.push(...crewTrip(db, server.key, user.id, party, { energy: mode.energy, stream: 'hunting', emoji: '🔫', verb: 'bagged', track, prefix }));
-    return reply(charmed + lines.join('\n'));
   },
   interact: (ctx) => settings.interact(ctx),
 };
+
+// One hunt in `mode`, once every check passes.
+async function hunt(mode, ctx) {
+  const { prefix, user, server, db, track, reply } = ctx;
+  const licenses = db.licenses(server.key, user.id);
+  if (!licenses.includes('hunting_license')) return reply(`🚔 A game warden stopped you. You need a Hunting License: check \`${prefix}shop\`.`);
+  const gun = toolById.get(db.tool(server.key, user.id, 'gun')?.item);
+  if (!gun) {
+    const license = licenses.includes('gun_license') ? '' : ' (and a Gun License to buy one)';
+    return reply(`🔫 ${pick(NO_GUN)}\nYou need a gun${license}. Check \`${prefix}shop\`.`);
+  }
+  if (mode === MODES.big && !gun.big) return reply(`🔫 Your ${gun.name} is too small for big game. That takes a shotgun or better: check \`${prefix}shop\`.`);
+  const ammo = ammoById.get(gun.ammo);
+  if (!db.ammo(server.key, user.id).get(ammo.id)) return outOfAmmo(gun, ammo, { prefix, user, server, db, track, reply });
+  const full = backpackFull(prefix, db, server.key, user.id);
+  if (full) return reply(full);
+
+  const bar = energyOf(db, server.key, user.id);
+  if (bar.points < mode.energy) {
+    return reply(`😮‍💨 You're exhausted. Hunting ${mode.game} takes ${mode.energy} energy and you have ${bar.points}. Enough in ${formatWait(waitFor(bar, mode.energy))}, or recover faster in \`${prefix}shop\`.`);
+  }
+  // One charm may fire; it's only used up once the hunt really happens.
+  const { used, space } = placeOf(db, server.key, user.id, 'backpack');
+  const drawn = drawCharm(db, server.key, user.id, { use: mode.from, room: space - used });
+  const charm = drawn?.charm;
+  if (!spend(db, server.key, user.id, charmedCost(charm, mode.energy, bar.points))) return reply("😮‍💨 You're exhausted.");
+  drawn?.use();
+  db.useAmmo(server.key, user.id, ammo.id);
+  const charmed = charm ? `${kickedIn(charm)}\n` : '';
+
+  const party = partyFor(db, server.key, user.id, mode.from, mode.tiers(gun));
+  const found = charmedCatch(charm, party.yours, mode.from);
+  let lines;
+  if (!found.length) {
+    lines = [`🔫 ${pick(mode.misses)}`];
+  } else if (found[0].tier === 'hospital') {
+    // Friday the 13th comes from ?wheel, so it bills like the wheel's own
+    // hospital (capped), not a hunt's, or it could cost a rich hunter far
+    // more than the paid wheel can ever pay out.
+    const bill = charm?.id === 'friday_the_13th'
+      ? hospitalize(db, server.key, user.id, 1, WHEEL_BRACKETS)
+      : hospitalize(db, server.key, user.id);
+    track.lost('hunting', bill.bill - bill.forgiven);
+    lines = [`🏥 ${pick(mode.hurt)} ${billLine(bill)}`];
+  } else {
+    for (const item of found) {
+      db.addItem(server.key, user.id, item.id);
+      track.earned('hunting', item.price);
+    }
+    lines = found.map((item) => foundLine('🔫', user.name, 'bagged', item));
+  }
+  lines.push(...crewTrip(db, server.key, user.id, party, { energy: mode.energy, stream: 'hunting', emoji: '🔫', verb: 'bagged', track, prefix }));
+  return reply(charmed + lines.join('\n'));
+}
 
 // Out of ammo. With Auto-buy Ammo on (?hunt settings), a box for the gun follows in
 // its own message, bought at full price (never with a Coupon) and only when

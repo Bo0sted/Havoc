@@ -105,6 +105,14 @@ const SCHEMA = `
     server TEXT NOT NULL, user_id INTEGER NOT NULL, setting TEXT NOT NULL,
     PRIMARY KEY (server, user_id, setting)
   );
+  CREATE TABLE IF NOT EXISTS hunt_preferences (
+    server TEXT NOT NULL, user_id INTEGER NOT NULL, mode TEXT NOT NULL,
+    PRIMARY KEY (server, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS notices (
+    server TEXT NOT NULL, user_id INTEGER NOT NULL, notice TEXT NOT NULL,
+    PRIMARY KEY (server, user_id, notice)
+  );
   CREATE TABLE IF NOT EXISTS pocket (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     server TEXT NOT NULL, user_id INTEGER NOT NULL, charm TEXT NOT NULL, charges INTEGER NOT NULL
@@ -208,7 +216,8 @@ const PROFILE = [
   'claimDaily', 'lotteryStreak', 'lotteryWin', 'lotteryLoss', 'addItem', 'energy', 'setEnergy', 'surge', 'pocket',
   'addCharm', 'wheelSpins', 'setWheelSpins', 'buyWheelSpin', 'takeItem', 'buyBoost', 'sell',
   'move', 'payBill', 'crew', 'hire', 'crewWorked', 'payroll', 'settlePayroll', 'payCrewEarly', 'relief', 'setRelief',
-  'trophies', 'claimEvent', 'huntSettings', 'setHuntSetting', 'transactions',
+  'trophies', 'claimEvent', 'huntSettings', 'setHuntSetting', 'huntPreference',
+  'setHuntPreference', 'noticeOnce', 'transactions',
 ];
 
 // A profile table's rows for everyone on server ?1, as (user_id, ...cols):
@@ -335,6 +344,9 @@ export function openDb(path) {
     huntSettings: q('SELECT setting FROM hunt_settings WHERE server = ? AND user_id = ?'),
     huntSettingOn: q('INSERT OR IGNORE INTO hunt_settings (server, user_id, setting) VALUES (?, ?, ?)'),
     huntSettingOff: q('DELETE FROM hunt_settings WHERE server = ? AND user_id = ? AND setting = ?'),
+    huntPreference: q('SELECT mode FROM hunt_preferences WHERE server = ? AND user_id = ?'),
+    setHuntPreference: q('INSERT INTO hunt_preferences (server, user_id, mode) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET mode = excluded.mode'),
+    notice: q('INSERT OR IGNORE INTO notices (server, user_id, notice) VALUES (?, ?, ?)'),
     migrated: q('SELECT 1 FROM migrations WHERE name = ?'),
     migrate: q('INSERT INTO migrations (name) VALUES (?)'),
     everyWallet: q('SELECT server, user_id, cents FROM wallets'),
@@ -605,6 +617,11 @@ export function openDb(path) {
     huntSettings: (server, userId) => new Set(s.huntSettings.all(server, userId).map((r) => r.setting)),
     setHuntSetting: (server, userId, setting, on) =>
       (on ? s.huntSettingOn : s.huntSettingOff).run(server, userId, setting).changes > 0,
+    // The hunt ?hunt alone goes on ('small' or 'big'), or null if not picked yet.
+    huntPreference: (server, userId) => s.huntPreference.get(server, userId)?.mode ?? null,
+    setHuntPreference: (server, userId, mode) => { s.setHuntPreference.run(server, userId, mode); },
+    // A one-time message: true the first time it's asked for, false after.
+    noticeOnce: (server, userId, notice) => s.notice.run(server, userId, notice).changes > 0,
     // Pays for a license. False, and nothing changes, if they can't afford it.
     buyLicense: (server, userId, license, cost) => atomic(() => {
       if (cost > 0 && !takeCents(server, userId, cost)) return false;
