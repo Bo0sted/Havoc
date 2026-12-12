@@ -197,6 +197,11 @@ const SCHEMA = `
 const COLUMNS = [
   ['energy', 'surge_until', 'INTEGER NOT NULL DEFAULT 0'],
   ['crew', 'energy', 'INTEGER NOT NULL DEFAULT 0'],
+  // When they were hired, the sell value of everything they caught and the
+  // wages they've earned, all since this was first kept (0 for older crew).
+  ['crew', 'hired_at', 'INTEGER NOT NULL DEFAULT 0'],
+  ['crew', 'caught', 'INTEGER NOT NULL DEFAULT 0'],
+  ['crew', 'wages', 'INTEGER NOT NULL DEFAULT 0'],
   ['embeds', 'players', "TEXT NOT NULL DEFAULT '[]'"],
   ['embeds', 'embeds', "TEXT NOT NULL DEFAULT '[]'"],
 ];
@@ -388,10 +393,10 @@ export function openDb(path) {
     logKey: q('INSERT INTO key_log (server, at, summary, details) VALUES (?, ?, ?, ?)'),
     keyLog: q('SELECT id, server, at, summary, details FROM key_log ORDER BY id'),
     crew: q('SELECT * FROM crew WHERE server = ? AND user_id = ? ORDER BY id'),
-    hire: q('INSERT INTO crew (server, user_id, job, name) VALUES (?, ?, ?, ?)'),
+    hire: q('INSERT INTO crew (server, user_id, job, name, hired_at) VALUES (?, ?, ?, ?, ?)'),
     fire: q('DELETE FROM crew WHERE id = ?'),
     renameCrew: q('UPDATE crew SET name = ? WHERE id = ?'),
-    crewWorked: q('UPDATE crew SET owed = owed + ?, trips = trips + 1, energy = energy + ? WHERE id = ?'),
+    crewWorked: q('UPDATE crew SET owed = owed + ?1, wages = wages + ?1, caught = caught + ?2, trips = trips + 1, energy = energy + ?3 WHERE id = ?4'),
     hurtCrew: q('UPDATE crew SET hurt_until = ? WHERE id = ?'),
     payroll: q('SELECT since, energy FROM payroll WHERE server = ? AND user_id = ?'),
     addPayroll: q('INSERT INTO payroll (server, user_id, since, energy) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET energy = energy + excluded.energy'),
@@ -883,23 +888,26 @@ export function openDb(path) {
     keyLog: () => s.keyLog.all().map((r) => ({ ...r, details: JSON.parse(r.details) })),
 
     // Someone's crew (crew.js), oldest hire first, as { id, job, name,
-    // hurt_until, trips, owed, energy }: trips worked, wages owed and the
-    // trips' energy since payday.
+    // hurt_until, trips, owed, energy, hired_at, caught, wages }: trips
+    // worked, wages owed and the trips' energy since payday, then when they
+    // were hired and what they've caught and earned in all (0 when unknown).
     crew: (server, userId) => s.crew.all(server, userId),
-    // Pays `cost` and hires them. False, and nothing changes, if they can't afford it.
-    hire: (server, userId, job, name, cost) => atomic(() => {
+    // Pays `cost` and hires them at `now`. False, and nothing changes, if
+    // they can't afford it.
+    hire: (server, userId, job, name, cost, now = Date.now()) => atomic(() => {
       if (cost > 0 && !takeCents(server, userId, cost)) return false;
-      s.hire.run(server, userId, job, name);
+      s.hire.run(server, userId, job, name, now);
       return true;
     }),
     fire: (id) => s.fire.run(id),
     renameCrew: (id, name) => s.renameCrew.run(name, id),
-    // One trip: each crewmate in `pay` ({ id, wage }) is owed their wage more
-    // and worked the trip's `energy`, the one in `hurt` ({ id, until }, or
+    // One trip: each crewmate in `pay` ({ id, wage, caught }) is owed their
+    // wage more, caught `caught` cents' worth (what was kept) and worked the
+    // trip's `energy`, the one in `hurt` ({ id, until }, or
     // null) is out until then, and the payroll counts the trip (a payday
     // starts counting at `now`, its first trip).
     crewWorked: (server, userId, pay, energy, now, hurt) => atomic(() => {
-      for (const { id, wage } of pay) s.crewWorked.run(wage, energy, id);
+      for (const { id, wage, caught = 0 } of pay) s.crewWorked.run(wage, caught, energy, id);
       if (hurt) s.hurtCrew.run(hurt.until, hurt.id);
       s.addPayroll.run(server, userId, now, energy);
     }),

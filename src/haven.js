@@ -186,7 +186,8 @@ export class HavenClient extends EventEmitter {
     });
     this.socket.on('message-deleted', (e) => { if (e?.messageId) this.emit('deleted', e); });
     this.socket.on('status-updated', (s) => this.emit('status', s));
-    // A click on one of Havoc's buttons or a pick from its dropdowns.
+    // A click on one of Havoc's buttons or a pick from its dropdowns, or a
+    // form it opened sent back (type modal_submit, the form's custom_id).
     this.socket.on('bot-interaction', (e) => { if (e?.interaction?.custom_id) this.emit('interaction', e); });
 
     // Replies inside a forum topic, or in a thread on an ordinary message.
@@ -340,6 +341,20 @@ export class HavenClient extends EventEmitter {
     return new Promise((resolve) => {
       this.socket.timeout(5000).emit('edit-bot-parts', { messageId, ...parts }, (err, res) => {
         if (!err && res?.error) this.emit('warn', `couldn't change message ${messageId}: ${res.error}`);
+        resolve(!err && !!res?.success);
+      });
+    });
+  }
+
+  // Answers a click (`interactionId`, within Haven's 5 seconds) with a form
+  // of text boxes for whoever clicked ({ custom_id, title, components }, as
+  // Discord's modal). What they send back arrives as an interaction of type
+  // modal_submit. Resolves true once Haven shows it.
+  openModal(interactionId, form) {
+    if (!this.socket?.connected) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      this.socket.timeout(5000).emit('open-bot-modal', { interactionId, ...form }, (err, res) => {
+        if (!err && res?.error) this.emit('warn', `couldn't open a form: ${res.error}`);
         resolve(!err && !!res?.success);
       });
     });

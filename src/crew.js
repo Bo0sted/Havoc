@@ -143,7 +143,9 @@ export function crewTrip(db, server, userId, party, { energy, stream, emoji, ver
     track.earned(stream, item.price);
   }
 
-  const pay = ready.map((c) => ({ id: c.id, wage: Math.round(WAGES[from] * (c.energy >= SHIFT ? OVERTIME : 1)) }));
+  const caught = new Map();
+  for (const { mate, item } of kept) caught.set(mate.id, (caught.get(mate.id) ?? 0) + item.price);
+  const pay = ready.map((c) => ({ id: c.id, wage: Math.round(WAGES[from] * (c.energy >= SHIFT ? OVERTIME : 1)), caught: caught.get(c.id) ?? 0 }));
   db.crewWorked(server, userId, pay, energy, now, hurt && { id: hurt.id, until: now + heal });
 
   // Epics and legendaries get their own line; everything else is summed up.
@@ -250,9 +252,15 @@ export function finalPaycheck(db, server, userId, mate) {
   return ` Their final paycheck: ${lost(mate.owed + comp)}.${how}`;
 }
 
-// A name someone typed for a crewmate: plain letters, digits, spaces,
-// apostrophes, dots and dashes, up to 20 characters. Null if nothing's left.
-export function crewName(text) {
-  const name = text.normalize('NFKD').replace(/[^A-Za-z0-9 '.-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20).trim();
-  return /[A-Za-z]/.test(name) ? name : null;
+// A crewmate's name: one word of plain letters, digits, apostrophes, dots
+// and dashes, with at least one letter, up to NAME_MAX characters.
+export const NAME_MAX = 20;
+// Why `text` (as typed, trimmed) can't be a crewmate's name, or null if it can.
+export function nameProblem(text) {
+  if (!text) return 'Type a name.';
+  if (/\s/.test(text)) return "Names can't have spaces.";
+  if (text.length > NAME_MAX) return `Names are up to ${NAME_MAX} characters.`;
+  if (!/^[A-Za-z0-9'.-]+$/.test(text)) return "Names can only use letters, digits and ' . -";
+  if (!/[A-Za-z]/.test(text)) return 'Names need at least one letter.';
+  return null;
 }
